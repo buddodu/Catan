@@ -91,6 +91,20 @@ void main() {
     await shoot(tester, '4_build_path');
   });
 
+  testWidgets('small phone', (tester) async {
+    // iPhone SE / mini class screen.
+    tester.view.physicalSize = const Size(375 * 2, 667 * 2);
+    tester.view.devicePixelRatio = 2;
+    tester.view.padding = const FakeViewPadding(top: 20 * 2);
+    addTearDown(tester.view.reset);
+    var s = playBots(Engine.newGame(names: ['Ada', 'Bo', 'Cy', 'Dee'], seed: 8), stopWhen: (s) => s.turn >= 42 && s.phase == Phase.main);
+    s = s.copy()..players[s.current].hand.addAll(bag(timber: 3, stone: 2, wool: 1, grain: 2, ember: 3));
+    final c = LocalGameController.fromState(s);
+    await tester.pumpWidget(_app(GameScreen(controller: c)));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shoot(tester, '13_small_phone');
+  });
+
   testWidgets('table setup', (tester) async {
     phone(tester);
     await tester.pumpWidget(_app(const HomeScreen(animate: false)));

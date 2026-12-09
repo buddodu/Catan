@@ -67,84 +67,99 @@ class TerrainArt {
     canvas.drawPath(shape, stroke(const Color(0x40000000), h * 0.015));
   }
 
-  /// Positions around the tile, avoiding the token in the middle.
-  static List<Offset> _ring(Jitter j, double h, int n, {double inner = 0.42, double outer = 0.78}) {
-    final out = <Offset>[];
-    final start = j.next() * pi * 2;
-    for (var i = 0; i < n; i++) {
-      final a = start + i * 2 * pi / n + j.range(-0.25, 0.25);
-      final r = h * j.range(inner, outer);
-      out.add(Offset(cos(a) * r, sin(a) * r));
-    }
-    out.sort((a, b) => a.dy.compareTo(b.dy)); // back to front
-    return out;
+  /// Big, readable motif spots around the number token: three large ones
+  /// (top, lower left, lower right) and two smaller ones at the sides.
+  /// Each is the base point the motif stands on, back to front.
+  static List<(Offset, double)> _slots(double h, Jitter j) {
+    double w() => j.range(-0.04, 0.04) * h;
+    return [
+      (Offset(w(), -h * 0.36), 1.0),
+      (Offset(-h * 0.6 + w(), h * 0.12), 0.72),
+      (Offset(h * 0.6 + w(), h * 0.12), 0.72),
+      (Offset(-h * 0.36 + w(), h * 0.66), 0.95),
+      (Offset(h * 0.36 + w(), h * 0.66), 0.95),
+    ];
   }
 
+  static const _outline = Color(0xCC1A120C);
+
   static void _forest(Canvas c, double h, Jitter j) {
-    // Undergrowth dapples.
-    for (var i = 0; i < 14; i++) {
+    for (var i = 0; i < 8; i++) {
       final p = Offset(j.range(-h, h), j.range(-h, h));
-      c.drawCircle(p, h * j.range(0.05, 0.12), fill(const Color(0x2A0E2A12)));
+      c.drawCircle(p, h * j.range(0.08, 0.14), fill(const Color(0x220E2A12)));
     }
-    for (final p in _ring(j, h, 9, inner: 0.4, outer: 0.82)) {
-      _pine(c, p, h * j.range(0.2, 0.27));
+    for (final (p, k) in _slots(h, j)) {
+      _pine(c, p, h * 0.46 * k);
     }
   }
 
   static void _pine(Canvas c, Offset p, double s) {
-    c.drawOval(Rect.fromCenter(center: p + Offset(s * 0.15, s * 0.05), width: s * 1.1, height: s * 0.35), fill(const Color(0x55000000)));
-    c.drawRect(Rect.fromCenter(center: p + Offset(0, -s * 0.12), width: s * 0.16, height: s * 0.3), fill(const Color(0xFF5B3A22)));
-    const tiers = [Color(0xFF1E4A28), Color(0xFF2B6335), Color(0xFF3C7F44)];
+    c.drawOval(Rect.fromCenter(center: p + Offset(s * 0.12, 0), width: s * 0.95, height: s * 0.26), fill(const Color(0x55000000)));
+    final trunk = Rect.fromCenter(center: p + Offset(0, -s * 0.1), width: s * 0.16, height: s * 0.22);
+    c.drawRect(trunk, fill(const Color(0xFF5B3A22)));
+    const tiers = [Color(0xFF1B4524), Color(0xFF256030), Color(0xFF34803F)];
+    final outline = Path();
+    final tierPaths = <Path>[];
     for (var i = 0; i < 3; i++) {
-      final w = s * (0.85 - i * 0.2);
-      final base = p.dy - s * (0.2 + i * 0.32);
+      final w = s * (0.82 - i * 0.2);
+      final base = p.dy - s * (0.18 + i * 0.27);
       final path = Path()
         ..moveTo(p.dx - w / 2, base)
-        ..lineTo(p.dx, base - s * 0.55)
+        ..lineTo(p.dx, base - s * 0.48)
         ..lineTo(p.dx + w / 2, base)
         ..close();
-      c.drawPath(path, fill(tiers[i]));
-      // Light catches the left slope.
+      tierPaths.add(path);
+      outline.addPath(path, Offset.zero);
+    }
+    c.drawPath(outline, stroke(_outline, s * 0.07));
+    for (var i = 0; i < 3; i++) {
+      final w = s * (0.82 - i * 0.2);
+      final base = p.dy - s * (0.18 + i * 0.27);
+      c.drawPath(tierPaths[i], fill(tiers[i]));
       c.drawPath(
         Path()
           ..moveTo(p.dx - w / 2, base)
-          ..lineTo(p.dx, base - s * 0.55)
-          ..lineTo(p.dx - w * 0.1, base)
+          ..lineTo(p.dx, base - s * 0.48)
+          ..lineTo(p.dx - w * 0.08, base)
           ..close(),
-        fill(const Color(0x22FFFFFF)),
+        fill(const Color(0x30FFFFFF)),
       );
     }
   }
 
   static void _pasture(Canvas c, double h, Jitter j) {
-    for (var i = 0; i < 26; i++) {
+    for (var i = 0; i < 14; i++) {
       final p = Offset(j.range(-h, h), j.range(-h, h));
-      final s = h * 0.06;
+      final s = h * 0.07;
       c.drawPath(
         Path()
           ..moveTo(p.dx - s, p.dy)
           ..quadraticBezierTo(p.dx - s * 0.6, p.dy - s * 1.4, p.dx - s * 0.2, p.dy - s * 1.6)
-          ..moveTo(p.dx, p.dy)
-          ..lineTo(p.dx + s * 0.1, p.dy - s * 1.8)
           ..moveTo(p.dx + s, p.dy)
           ..quadraticBezierTo(p.dx + s * 0.6, p.dy - s * 1.4, p.dx + s * 0.3, p.dy - s * 1.5),
-        stroke(const Color(0x6630651E), h * 0.014),
+        stroke(const Color(0x5530651E), h * 0.018),
       );
     }
-    for (var i = 0; i < 8; i++) {
-      final p = Offset(j.range(-h * 0.8, h * 0.8), j.range(-h * 0.8, h * 0.8));
-      c.drawCircle(p, h * 0.018, fill(i.isEven ? const Color(0xFFFFF4C2) : const Color(0xFFF7A8B8)));
-    }
-    for (final p in _ring(j, h, 4, inner: 0.48, outer: 0.72)) {
-      _sheep(c, p, h * 0.16, j.next() > 0.5);
+    final slots = _slots(h, j);
+    for (final (i, (p, k)) in slots.indexed) {
+      if (i == 1 || i == 2) {
+        // Flowers in the small side spots, sheep in the big ones.
+        for (var f = 0; f < 3; f++) {
+          final q = p + Offset((f - 1) * h * 0.1, -h * 0.06 * (f % 2));
+          c.drawCircle(q, h * 0.045, fill(f.isEven ? const Color(0xFFFFF4C2) : const Color(0xFFF7A8B8)));
+          c.drawCircle(q, h * 0.045, stroke(const Color(0x66000000), h * 0.012));
+        }
+      } else {
+        _sheep(c, p + Offset(0, -h * 0.12), h * 0.3 * k, i.isOdd);
+      }
     }
   }
 
   static void _sheep(Canvas c, Offset p, double s, bool faceLeft) {
     final dir = faceLeft ? -1.0 : 1.0;
-    c.drawOval(Rect.fromCenter(center: p + Offset(0, s * 0.45), width: s * 1.5, height: s * 0.35), fill(const Color(0x44000000)));
+    c.drawOval(Rect.fromCenter(center: p + Offset(0, s * 0.45), width: s * 1.5, height: s * 0.32), fill(const Color(0x44000000)));
     for (final dx in [-0.3, 0.3]) {
-      c.drawLine(p + Offset(s * dx, s * 0.1), p + Offset(s * dx, s * 0.45), stroke(const Color(0xFF3B3030), s * 0.12));
+      c.drawLine(p + Offset(s * dx, s * 0.1), p + Offset(s * dx, s * 0.45), stroke(const Color(0xFF2E2424), s * 0.14));
     }
     final puffs = [
       const Offset(-0.35, 0),
@@ -155,136 +170,165 @@ class TerrainArt {
       const Offset(0.18, -0.1),
     ];
     for (final o in puffs) {
-      c.drawCircle(p + o * s, s * 0.32, fill(const Color(0xFFF4F1E8)));
+      c.drawCircle(p + o * s, s * 0.32, stroke(_outline, s * 0.12));
+    }
+    for (final o in puffs) {
+      c.drawCircle(p + o * s, s * 0.32, fill(const Color(0xFFF7F4EC)));
     }
     c.drawCircle(p + Offset(-0.2 * s, -0.25 * s), s * 0.15, fill(const Color(0xFFFFFFFF)));
-    c.drawOval(
-      Rect.fromCenter(center: p + Offset(dir * s * 0.62, -s * 0.05), width: s * 0.38, height: s * 0.3),
-      fill(const Color(0xFF3B3030)),
-    );
+    final head = Rect.fromCenter(center: p + Offset(dir * s * 0.64, -s * 0.05), width: s * 0.42, height: s * 0.34);
+    c.drawOval(head, fill(const Color(0xFF2E2424)));
+    c.drawCircle(head.center + Offset(dir * s * 0.06, -s * 0.04), s * 0.04, fill(const Color(0xFFFFFFFF)));
   }
 
   static void _fields(Canvas c, double h, Jitter j) {
     c.save();
     c.rotate(-0.5);
     for (var i = -8; i <= 8; i++) {
-      final y = i * h * 0.13;
-      c.drawRect(Rect.fromLTWH(-h * 1.5, y, h * 3, h * 0.065), fill(i.isEven ? const Color(0x33A86F12) : const Color(0x22FFF3C4)));
+      final y = i * h * 0.16;
+      c.drawRect(Rect.fromLTWH(-h * 1.5, y, h * 3, h * 0.08), fill(i.isEven ? const Color(0x33A86F12) : const Color(0x22FFF3C4)));
     }
     c.restore();
-    for (final p in _ring(j, h, 7, inner: 0.45, outer: 0.8)) {
-      _wheat(c, p, h * 0.2);
+    for (final (p, k) in _slots(h, j)) {
+      _wheat(c, p, h * 0.42 * k);
     }
   }
 
   static void _wheat(Canvas c, Offset p, double s) {
-    for (final lean in [-0.25, 0.0, 0.25]) {
-      final top = p + Offset(lean * s, -s);
-      c.drawLine(p, top, stroke(const Color(0xFF9C7420), s * 0.06));
-      for (var k = 0; k < 4; k++) {
-        final at = Offset.lerp(p, top, 0.55 + k * 0.14)!;
-        for (final side in [-1, 1]) {
-          c.save();
-          c.translate(at.dx, at.dy);
-          c.rotate(side * 0.6 + lean);
-          c.drawOval(Rect.fromCenter(center: Offset(side * s * 0.06, 0), width: s * 0.1, height: s * 0.2), fill(const Color(0xFFF5D46A)));
-          c.restore();
+    c.drawOval(Rect.fromCenter(center: p + Offset(s * 0.08, 0), width: s * 0.7, height: s * 0.18), fill(const Color(0x44000000)));
+    const leans = [-0.42, -0.14, 0.14, 0.42];
+    for (final pass in [0, 1]) {
+      for (final lean in leans) {
+        final knot = p + Offset(0, -s * 0.3);
+        final top = knot + Offset(lean * s, -s * 0.72);
+        final stalk = Path()
+          ..moveTo(p.dx + lean * s * 0.25, p.dy)
+          ..lineTo(knot.dx, knot.dy)
+          ..lineTo(top.dx, top.dy);
+        c.drawPath(stalk, pass == 0 ? stroke(_outline, s * 0.09) : stroke(const Color(0xFFC79A3A), s * 0.045));
+        // A slim ear of grain at the top of each stalk.
+        final dir = top - knot;
+        final ear = Offset.lerp(knot, top, 0.72)!;
+        c.save();
+        c.translate(ear.dx, ear.dy);
+        c.rotate(atan2(dir.dy, dir.dx) + pi / 2);
+        final rect = Rect.fromCenter(center: Offset.zero, width: s * 0.17, height: s * 0.42);
+        if (pass == 0) {
+          c.drawOval(rect, stroke(_outline, s * 0.06));
+        } else {
+          c.drawOval(rect, fill(const Color(0xFFFFD95E)));
+          for (var k = -2; k <= 2; k++) {
+            c.drawLine(Offset(-s * 0.06, k * s * 0.07), Offset(s * 0.06, k * s * 0.07 - s * 0.03), stroke(const Color(0x99B07A1E), s * 0.02));
+          }
+          c.drawLine(Offset(0, -s * 0.2), Offset(0, -s * 0.32), stroke(const Color(0xFFC79A3A), s * 0.02));
         }
+        c.restore();
       }
     }
+    // A band tying the sheaf.
+    final knot = p + Offset(0, -s * 0.3);
+    c.drawLine(knot + Offset(-s * 0.11, 0), knot + Offset(s * 0.11, 0), stroke(_outline, s * 0.11));
+    c.drawLine(knot + Offset(-s * 0.1, 0), knot + Offset(s * 0.1, 0), stroke(const Color(0xFFC0392B), s * 0.07));
   }
 
   static void _quarry(Canvas c, double h, Jitter j) {
-    for (var i = 0; i < 12; i++) {
+    for (var i = 0; i < 10; i++) {
       final p = Offset(j.range(-h, h), j.range(-h, h));
-      c.drawCircle(p, h * j.range(0.02, 0.05), fill(const Color(0x33FFFFFF)));
+      c.drawCircle(p, h * j.range(0.03, 0.06), fill(const Color(0x33FFFFFF)));
     }
-    for (final p in _ring(j, h, 6, inner: 0.45, outer: 0.78)) {
-      _rock(c, p, h * j.range(0.16, 0.24), j);
+    for (final (p, k) in _slots(h, j)) {
+      _rock(c, p + Offset(0, -h * 0.14 * k), h * 0.3 * k, j);
     }
   }
 
   static void _rock(Canvas c, Offset p, double s, Jitter j) {
-    c.drawOval(Rect.fromCenter(center: p + Offset(s * 0.1, s * 0.35), width: s * 1.6, height: s * 0.45), fill(const Color(0x55000000)));
+    c.drawOval(Rect.fromCenter(center: p + Offset(s * 0.1, s * 0.45), width: s * 1.8, height: s * 0.45), fill(const Color(0x55000000)));
     final pts = <Offset>[];
     for (var i = 0; i < 7; i++) {
       final a = i * 2 * pi / 7 - pi / 2;
-      final r = s * j.range(0.6, 0.85);
+      final r = s * j.range(0.7, 0.9);
       pts.add(p + Offset(cos(a) * r * 1.1, sin(a) * r * 0.8));
     }
     final body = Path()..addPolygon(pts, true);
-    c.drawPath(body, fill(const Color(0xFF6E6B68)));
-    // Lit top facet.
-    final top = Path()..addPolygon([pts[6], pts[0], pts[1], p + Offset(s * 0.1, -s * 0.05)], true);
-    c.drawPath(top, fill(const Color(0xFFB9B5AE)));
-    c.drawPath(Path()..addPolygon([pts[1], pts[2], p + Offset(s * 0.1, -s * 0.05)], true), fill(const Color(0xFF8F8B86)));
-    c.drawPath(body, stroke(const Color(0x66000000), s * 0.06));
+    c.drawPath(body, fill(const Color(0xFF5E5B58)));
+    final mid = p + Offset(s * 0.1, -s * 0.05);
+    c.drawPath(Path()..addPolygon([pts[6], pts[0], pts[1], mid], true), fill(const Color(0xFFC9C5BD)));
+    c.drawPath(Path()..addPolygon([pts[1], pts[2], mid], true), fill(const Color(0xFF9A9690)));
+    c.drawPath(Path()..addPolygon([pts[5], pts[6], mid], true), fill(const Color(0xFF85817C)));
+    c.drawPath(body, stroke(_outline, s * 0.09));
   }
 
   static void _ember(Canvas c, double h, Jitter j) {
-    // Dark basalt ridges.
-    for (final p in _ring(j, h, 3, inner: 0.5, outer: 0.65)) {
-      final s = h * j.range(0.45, 0.55);
-      final peak = Path()
-        ..moveTo(p.dx - s * 0.7, p.dy + s * 0.25)
-        ..lineTo(p.dx - s * 0.1, p.dy - s * 0.6)
-        ..lineTo(p.dx + s * 0.15, p.dy - s * 0.35)
-        ..lineTo(p.dx + s * 0.7, p.dy + s * 0.25)
-        ..close();
-      c.drawPath(peak, fill(const Color(0xFF45211F)));
-      c.drawPath(
-        Path()
-          ..moveTo(p.dx - s * 0.7, p.dy + s * 0.25)
-          ..lineTo(p.dx - s * 0.1, p.dy - s * 0.6)
-          ..lineTo(p.dx - s * 0.2, p.dy + s * 0.25)
-          ..close(),
-        fill(const Color(0xFF5E302B)),
-      );
-      // Lava seam.
-      c.drawPath(
-        Path()
-          ..moveTo(p.dx - s * 0.1, p.dy - s * 0.55)
-          ..lineTo(p.dx - s * 0.02, p.dy - s * 0.2)
-          ..lineTo(p.dx - s * 0.12, p.dy + s * 0.2),
-        stroke(const Color(0xFFFF8A3D), s * 0.05)..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.03),
-      );
-    }
-    for (final p in _ring(j, h, 4, inner: 0.5, outer: 0.82)) {
-      _crystal(c, p, h * j.range(0.13, 0.18));
+    // One big volcano behind the token, with a glowing lava seam.
+    final s = h * 0.95;
+    final top = Offset(0, -h * 0.82);
+    final peak = Path()
+      ..moveTo(-s * 0.85, -h * 0.05)
+      ..lineTo(top.dx - s * 0.16, top.dy)
+      ..lineTo(top.dx + s * 0.16, top.dy)
+      ..lineTo(s * 0.85, -h * 0.05)
+      ..close();
+    c.drawPath(peak, fill(const Color(0xFF3C1C1A)));
+    c.drawPath(
+      Path()
+        ..moveTo(-s * 0.85, -h * 0.05)
+        ..lineTo(top.dx - s * 0.16, top.dy)
+        ..lineTo(top.dx - s * 0.05, -h * 0.05)
+        ..close(),
+      fill(const Color(0xFF5E302B)),
+    );
+    c.drawPath(peak, stroke(_outline, h * 0.035));
+    c.drawCircle(top + Offset(0, -h * 0.02), h * 0.16, Paint()..color = const Color(0xAAFF7A2E)..maskFilter = MaskFilter.blur(BlurStyle.normal, h * 0.08));
+    c.drawPath(
+      Path()
+        ..moveTo(top.dx - s * 0.05, top.dy)
+        ..lineTo(top.dx + s * 0.04, top.dy + h * 0.25)
+        ..lineTo(top.dx - s * 0.08, top.dy + h * 0.5),
+      stroke(const Color(0xFFFF9A45), h * 0.045)..maskFilter = MaskFilter.blur(BlurStyle.normal, h * 0.01),
+    );
+    final slots = _slots(h, j);
+    for (final (p, k) in [slots[1], slots[2], slots[3], slots[4]]) {
+      _crystal(c, p, h * 0.32 * k);
     }
   }
 
   static void _crystal(Canvas c, Offset p, double s) {
     c.drawCircle(
       p + Offset(0, -s * 0.4),
-      s * 0.9,
+      s * 0.8,
       Paint()
-        ..color = const Color(0x88FF7A2E)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.5),
+        ..color = const Color(0x77FF7A2E)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.45),
     );
-    for (final (dx, tall, tilt) in [(-0.35, 0.8, -0.3), (0.0, 1.2, 0.0), (0.35, 0.9, 0.3)]) {
-      c.save();
-      c.translate(p.dx + dx * s, p.dy);
-      c.rotate(tilt);
-      final w = s * 0.28, t = s * tall;
-      final shard = Path()
-        ..moveTo(-w, 0)
-        ..lineTo(-w, -t * 0.7)
-        ..lineTo(0, -t)
-        ..lineTo(w, -t * 0.7)
-        ..lineTo(w, 0)
-        ..close();
-      c.drawPath(shard, fill(const Color(0xFFE2562B)));
-      c.drawPath(
-        Path()
+    for (final pass in [0, 1]) {
+      for (final (dx, tall, tilt) in [(-0.35, 0.8, -0.3), (0.35, 0.9, 0.3), (0.0, 1.2, 0.0)]) {
+        c.save();
+        c.translate(p.dx + dx * s, p.dy);
+        c.rotate(tilt);
+        final w = s * 0.28, t = s * tall;
+        final shard = Path()
           ..moveTo(-w, 0)
           ..lineTo(-w, -t * 0.7)
           ..lineTo(0, -t)
-          ..lineTo(0, 0)
-          ..close(),
-        fill(const Color(0xFFFFB25C)),
-      );
-      c.restore();
+          ..lineTo(w, -t * 0.7)
+          ..lineTo(w, 0)
+          ..close();
+        if (pass == 0) {
+          c.drawPath(shard, stroke(_outline, s * 0.12));
+        } else {
+          c.drawPath(shard, fill(const Color(0xFFE2562B)));
+          c.drawPath(
+            Path()
+              ..moveTo(-w, 0)
+              ..lineTo(-w, -t * 0.7)
+              ..lineTo(0, -t)
+              ..lineTo(0, 0)
+              ..close(),
+            fill(const Color(0xFFFFB25C)),
+          );
+        }
+        c.restore();
+      }
     }
   }
 
@@ -295,35 +339,31 @@ class TerrainArt {
       for (var x = -h; x <= h; x += h * 0.25) {
         path.quadraticBezierTo(x + h * 0.06, y - h * 0.08, x + h * 0.125, y);
       }
-      c.drawPath(path, stroke(const Color(0x40A07B3E), h * 0.025));
+      c.drawPath(path, stroke(const Color(0x50A07B3E), h * 0.03));
     }
-    for (final p in _ring(j, h, 3, inner: 0.55, outer: 0.75)) {
-      _cactus(c, p, h * 0.2);
+    final slots = _slots(h, j);
+    for (final (p, k) in [slots[0], slots[3], slots[4]]) {
+      _cactus(c, p, h * 0.4 * k);
     }
-    for (var i = 0; i < 5; i++) {
-      final p = Offset(j.range(-h * 0.8, h * 0.8), j.range(-h * 0.8, h * 0.8));
-      c.drawOval(Rect.fromCenter(center: p, width: h * 0.07, height: h * 0.045), fill(const Color(0xFF9E8358)));
+    for (final (p, _) in [slots[1], slots[2]]) {
+      c.drawOval(Rect.fromCenter(center: p, width: h * 0.16, height: h * 0.1), fill(const Color(0xFF9E8358)));
+      c.drawOval(Rect.fromCenter(center: p, width: h * 0.16, height: h * 0.1), stroke(_outline, h * 0.015));
     }
   }
 
   static void _cactus(Canvas c, Offset p, double s) {
     c.drawOval(Rect.fromCenter(center: p + Offset(s * 0.2, 0), width: s * 0.9, height: s * 0.2), fill(const Color(0x44000000)));
-    final body = stroke(const Color(0xFF5F8A3A), s * 0.24);
-    c.drawLine(p, p + Offset(0, -s), body);
-    c.drawPath(
-      Path()
-        ..moveTo(p.dx, p.dy - s * 0.45)
-        ..lineTo(p.dx - s * 0.3, p.dy - s * 0.45)
-        ..lineTo(p.dx - s * 0.3, p.dy - s * 0.75),
-      body,
-    );
-    c.drawPath(
-      Path()
-        ..moveTo(p.dx, p.dy - s * 0.6)
-        ..lineTo(p.dx + s * 0.28, p.dy - s * 0.6)
-        ..lineTo(p.dx + s * 0.28, p.dy - s * 0.85),
-      body,
-    );
-    c.drawLine(p + Offset(-s * 0.05, -s * 0.05), p + Offset(-s * 0.05, -s * 0.9), stroke(const Color(0x33FFFFFF), s * 0.06));
+    Path shape() => Path()
+      ..moveTo(p.dx, p.dy)
+      ..lineTo(p.dx, p.dy - s)
+      ..moveTo(p.dx, p.dy - s * 0.45)
+      ..lineTo(p.dx - s * 0.3, p.dy - s * 0.45)
+      ..lineTo(p.dx - s * 0.3, p.dy - s * 0.75)
+      ..moveTo(p.dx, p.dy - s * 0.6)
+      ..lineTo(p.dx + s * 0.28, p.dy - s * 0.6)
+      ..lineTo(p.dx + s * 0.28, p.dy - s * 0.85);
+    c.drawPath(shape(), stroke(_outline, s * 0.34));
+    c.drawPath(shape(), stroke(const Color(0xFF5F9A3A), s * 0.24));
+    c.drawLine(p + Offset(-s * 0.05, -s * 0.05), p + Offset(-s * 0.05, -s * 0.9), stroke(const Color(0x44FFFFFF), s * 0.06));
   }
 }
