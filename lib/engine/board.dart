@@ -110,7 +110,9 @@ class Board {
     return null;
   }
 
-  Map<String, dynamic> toJson() => {'tiles': [for (final t in tiles) t.toJson()]};
+  Map<String, dynamic> toJson() => {
+    'tiles': [for (final t in tiles) t.toJson()],
+  };
 
   factory Board.fromJson(Map<String, dynamic> j) {
     final list = (j['tiles'] as List).cast<Map<String, dynamic>>();
@@ -151,7 +153,10 @@ class Board {
 
     for (var attempt = 0; attempt < 1000; attempt++) {
       // Wastes go on one of the inner 7 tiles.
-      final inner = [for (var i = 0; i < coords.length; i++) if (_dist(coords[i]) <= 1) i];
+      final inner = [
+        for (var i = 0; i < coords.length; i++)
+          if (_dist(coords[i]) <= 1) i,
+      ];
       final wastesAt = inner[rng.nextInt(inner.length)];
       final t = List<Terrain>.of(terrains);
       rng.shuffle(t);

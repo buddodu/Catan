@@ -15,11 +15,6 @@ class HexhavenApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Hexhaven',
-      debugShowCheckedModeBanner: false,
-      theme: hexhavenTheme(),
-      home: const HomeScreen(),
-    );
+    return MaterialApp(title: 'Hexhaven', debugShowCheckedModeBanner: false, theme: hexhavenTheme(), home: const HomeScreen());
   }
 }

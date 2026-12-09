@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/actions.dart';
@@ -8,6 +10,7 @@ import '../net/session.dart';
 import 'board_painter.dart';
 import 'theme.dart';
 import 'trade_sheet.dart';
+import 'widgets.dart';
 
 enum BuildMode { none, path, hamlet, keep }
 
@@ -19,9 +22,12 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))
+    ..repeat(reverse: true);
+  late final AnimationController _fx = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100), value: 1);
+  BoardEffects _effects = const BoardEffects();
+  GameState? _prev;
   BuildMode _mode = BuildMode.none;
   int? _handoffShownFor;
   bool _handoffPending = false;
@@ -35,18 +41,22 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     super.initState();
     c.addListener(_onChange);
     _handoffShownFor = c.state?.current;
+    _prev = c.state;
   }
 
   @override
   void dispose() {
     c.removeListener(_onChange);
     _pulse.dispose();
+    _fx.dispose();
     super.dispose();
   }
 
   void _onChange() {
     final s = c.state;
     if (s == null) return;
+    _diffEffects(_prev, s);
+    _prev = s;
     if (_passAndPlay && s.current != _handoffShownFor && s.phase != Phase.finished) {
       _handoffPending = true;
       _handoffShownFor = s.current;
@@ -59,12 +69,30 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     setState(() {});
   }
 
-  /// The seat whose controls are shown on this device right now.
-  int get _seat {
-    final s = c.state!;
-    if (_passAndPlay) return s.current;
-    return c.localSeats.first;
+  void _diffEffects(GameState? before, GameState after) {
+    if (before == null || identical(before, after)) return;
+    final freshV = {
+      for (final e in after.buildings.entries)
+        if (before.buildings[e.key]?.isKeep != e.value.isKeep) e.key,
+    };
+    final freshE = {
+      for (final e in after.paths.keys)
+        if (!before.paths.containsKey(e)) e,
+    };
+    final rolled = after.lastRoll != null && after.turn == before.turn && before.phase == Phase.roll && after.phase != Phase.roll;
+    final sum = rolled ? after.lastRoll!.$1 + after.lastRoll!.$2 : 0;
+    final producing = {
+      if (rolled && sum != 7)
+        for (final t in after.board.tiles)
+          if (t.token == sum && t.id != after.stormTile) t.id,
+    };
+    if (freshV.isEmpty && freshE.isEmpty && producing.isEmpty) return;
+    _effects = BoardEffects(freshVertices: freshV, freshEdges: freshE, producing: producing);
+    _fx.forward(from: 0);
   }
+
+  /// The seat whose controls are shown on this device right now.
+  int get _seat => _passAndPlay ? c.state!.current : c.localSeats.first;
 
   bool get _myTurn => c.state!.current == _seat && c.localSeats.contains(_seat);
 
@@ -79,7 +107,12 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   Highlights _highlights() {
     final s = c.state!;
     if (_myTurn && s.phase == Phase.storm) {
-      return Highlights(tiles: [for (final t in s.board.tiles) if (t.id != s.stormTile) t.id]);
+      return Highlights(
+        tiles: [
+          for (final t in s.board.tiles)
+            if (t.id != s.stormTile) t.id,
+        ],
+      );
     }
     return switch (_effectiveMode) {
       BuildMode.hamlet => Highlights(vertices: Engine.legalHamletSpots(s, _seat)),
@@ -103,16 +136,21 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         victim = await showModalBottomSheet<int>(
           context: context,
           builder: (_) => SafeArea(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const ListTile(title: Text('Raid whom?', style: TextStyle(fontWeight: FontWeight.bold))),
-              for (final v in victims)
-                ListTile(
-                  leading: CircleAvatar(backgroundColor: Palette.players[s.players[v].color]),
-                  title: Text(s.players[v].name),
-                  subtitle: Text('${bagTotal(s.players[v].hand)} cards'),
-                  onTap: () => Navigator.pop(context, v),
-                ),
-            ]),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Who will the storm raid?', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 8),
+                for (final v in victims)
+                  ListTile(
+                    leading: PlayerDot(color: Palette.players[s.players[v].color], size: 32),
+                    title: Text(s.players[v].name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text('${bagTotal(s.players[v].hand)} cards in hand'),
+                    onTap: () => Navigator.pop(context, v),
+                  ),
+                const SizedBox(height: 12),
+              ],
+            ),
           ),
         );
         if (victim == null) return;
@@ -137,20 +175,34 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   }
 
   void _showWinner(GameState s) {
-    final w = s.players[s.winner!];
+    final ranking = [for (var i = 0; i < s.players.length; i++) i]..sort((a, b) => Engine.points(s, b).compareTo(Engine.points(s, a)));
     showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (_) => AlertDialog(
-        title: Text('🏆 ${w.name} wins!'),
-        content: Text([
-          for (var i = 0; i < s.players.length; i++) '${s.players[i].name}: ${Engine.points(s, i)} points',
-        ].join('\n')),
+        icon: const Icon(Icons.emoji_events_rounded, color: Palette.gold, size: 56),
+        title: Text('${s.players[s.winner!].name} rules the island!', textAlign: TextAlign.center),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final i in ranking)
+              ListTile(
+                dense: true,
+                leading: PlayerDot(color: Palette.players[s.players[i].color]),
+                title: Text(s.players[i].name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                trailing: Text(
+                  '${Engine.points(s, i)}',
+                  style: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 20),
+                ),
+              ),
+          ],
+        ),
         actions: [
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.of(context)
               ..pop()
               ..pop(),
-            child: const Text('Back to menu'),
+            child: const Text('Back to harbor'),
           ),
         ],
       ),
@@ -162,7 +214,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
           context: context,
           builder: (_) => AlertDialog(
             title: const Text('Leave this game?'),
-            content: Text(_passAndPlay ? 'The game will be lost.' : 'You will be disconnected from the table.'),
+            content: Text(_passAndPlay ? 'This game will be lost.' : 'You will be disconnected from the table.'),
             actions: [
               TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay')),
               FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Leave')),
@@ -176,7 +228,10 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final s = c.state;
     if (s == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        backgroundColor: Palette.seaDeep,
+        body: Center(child: CircularProgressIndicator(color: Palette.sand)),
+      );
     }
     return PopScope(
       canPop: false,
@@ -185,62 +240,115 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         if (await _confirmLeave() && context.mounted) Navigator.pop(context);
       },
       child: Scaffold(
-        backgroundColor: Palette.sea,
-        body: SafeArea(
-          child: Stack(children: [
-            Column(children: [
-              _PlayersBar(state: s, offline: c.offlineSeats, onBack: () async {
-                if (await _confirmLeave() && context.mounted) Navigator.pop(context);
-              }),
-              Expanded(child: _board(s)),
-              _ControlPanel(
-                state: s,
-                seat: _seat,
-                myTurn: _myTurn,
-                mode: _mode,
-                error: c.error,
-                controller: c,
-                onMode: (m) => setState(() => _mode = _mode == m ? BuildMode.none : m),
+        backgroundColor: Palette.seaDeep,
+        body: Stack(
+          children: [
+            // Sea behind the player bar, continuous with the board's sea.
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Palette.seaDeep, Palette.sea]),
+                ),
               ),
-            ]),
+            ),
+            Column(
+              children: [
+                SafeArea(
+                  bottom: false,
+                  child: _PlayersBar(
+                    state: s,
+                    offline: c.offlineSeats,
+                    onBack: () async {
+                      if (await _confirmLeave() && context.mounted) Navigator.pop(context);
+                    },
+                  ),
+                ),
+                Expanded(child: _board(s)),
+                _ControlPanel(
+                  state: s,
+                  seat: _seat,
+                  myTurn: _myTurn,
+                  mode: _mode,
+                  error: c.error,
+                  controller: c,
+                  onMode: (m) => setState(() => _mode = _mode == m ? BuildMode.none : m),
+                ),
+              ],
+            ),
             if (_handoffPending) _handoff(s),
-          ]),
+          ],
         ),
       ),
     );
   }
 
   Widget _board(GameState s) {
-    return LayoutBuilder(builder: (context, box) {
-      final size = Size(box.maxWidth, box.maxHeight);
-      return InteractiveViewer(
-        maxScale: 3,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: (d) => _onTap(d.localPosition, size),
-          child: AnimatedBuilder(
-            animation: _pulse,
-            builder: (_, _) => CustomPaint(size: size, painter: BoardPainter(s, _highlights(), _pulse.value)),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final size = Size(box.maxWidth, box.maxHeight);
+        return InteractiveViewer(
+          maxScale: 3,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) => _onTap(d.localPosition, size),
+            child: AnimatedBuilder(
+              animation: Listenable.merge([_pulse, _fx]),
+              builder: (_, _) {
+                final fx = BoardEffects(
+                  freshVertices: _effects.freshVertices,
+                  freshEdges: _effects.freshEdges,
+                  producing: _effects.producing,
+                  progress: _fx.value,
+                );
+                return CustomPaint(
+                  size: size,
+                  painter: BoardPainter(s, _highlights(), Curves.easeInOut.transform(_pulse.value), effects: fx),
+                );
+              },
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 
   Widget _handoff(GameState s) {
     final p = s.players[s.current];
     return Positioned.fill(
-      child: Container(
-        color: Palette.seaDeep,
-        alignment: Alignment.center,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          CircleAvatar(radius: 36, backgroundColor: Palette.players[p.color]),
-          const SizedBox(height: 16),
-          Text('Pass the phone to', style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 18)),
-          Text(p.name, style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 24),
-          FilledButton(onPressed: () => setState(() => _handoffPending = false), child: const Text("I'm ready")),
-        ]),
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Container(
+            color: Palette.night.withValues(alpha: 0.55),
+            alignment: Alignment.center,
+            child: Container(
+              margin: const EdgeInsets.all(32),
+              padding: const EdgeInsets.fromLTRB(28, 32, 28, 24),
+              decoration: parchmentPanel(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  PlayerDot(color: Palette.players[p.color], size: 72),
+                  const SizedBox(height: 18),
+                  Text('Pass the phone to', style: TextStyle(color: Palette.ink.withValues(alpha: 0.7), fontSize: 16)),
+                  const SizedBox(height: 4),
+                  Text(p.name, style: Theme.of(context).textTheme.headlineLarge),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.phase == Phase.setup ? 'Time to settle the island' : 'Turn ${s.turn}',
+                    style: TextStyle(color: Palette.ink.withValues(alpha: 0.6)),
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size(200, 54)),
+                    onPressed: () => setState(() => _handoffPending = false),
+                    child: const Text("I'm ready"),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -255,37 +363,104 @@ class _PlayersBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
-      child: Row(children: [
-        IconButton(onPressed: onBack, icon: const Icon(Icons.close, color: Colors.white)),
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (var i = 0; i < state.players.length; i++)
-                Container(
-                  margin: const EdgeInsets.only(right: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: i == state.current ? Colors.white : Colors.white.withValues(alpha: 0.25),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Palette.players[state.players[i].color], width: 3),
-                  ),
-                  child: Text(
-                    '${state.players[i].name}  ★${Engine.points(state, i)}  🂠${bagTotal(state.players[i].hand)}'
-                    '${state.longestPathHolder == i ? '  🛤️' : ''}${offline.contains(i) ? '  ⚠️' : ''}',
-                    style: TextStyle(
-                      fontWeight: i == state.current ? FontWeight.bold : FontWeight.normal,
-                      color: i == state.current ? Palette.ink : Colors.white,
-                    ),
-                  ),
-                ),
-            ]),
-          ),
-        ),
-      ]),
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      child: Row(
+        children: [
+          _GlassButton(icon: Icons.close_rounded, onTap: onBack),
+          const SizedBox(width: 3),
+          for (var i = 0; i < state.players.length; i++)
+            Expanded(
+              child: Padding(padding: const EdgeInsets.only(left: 5), child: _chip(i)),
+            ),
+        ],
+      ),
     );
   }
+
+  Widget _chip(int i) {
+    final p = state.players[i];
+    final active = i == state.current;
+    final fg = active ? Palette.ink : Colors.white;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      padding: const EdgeInsets.fromLTRB(6, 5, 4, 5),
+      decoration: BoxDecoration(
+        color: active ? Palette.parchment : Palette.night.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: active ? Palette.gold : Colors.white.withValues(alpha: 0.15), width: active ? 2 : 1),
+        boxShadow: active ? const [BoxShadow(color: Color(0x66000000), blurRadius: 10, offset: Offset(0, 3))] : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PlayerDot(color: Palette.players[p.color], size: 22),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  p.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 13, height: 1.1),
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.star_rounded, size: 13, color: Palette.gold),
+                      Text(
+                        '${Engine.points(state, i)}',
+                        style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 12),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(Icons.style_rounded, size: 12, color: fg.withValues(alpha: 0.7)),
+                      Text(
+                        ' ${bagTotal(p.hand)}',
+                        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      if (state.longestPathHolder == i) ...[
+                        const SizedBox(width: 6),
+                        Icon(Icons.route_rounded, size: 13, color: active ? Palette.danger : Palette.gold),
+                      ],
+                      if (offline.contains(i)) ...[
+                        const SizedBox(width: 6),
+                        const Icon(Icons.wifi_off_rounded, size: 13, color: Palette.danger),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GlassButton extends StatelessWidget {
+  const _GlassButton({required this.icon, required this.onTap});
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Palette.night.withValues(alpha: 0.55),
+    shape: const CircleBorder(),
+    child: InkWell(
+      customBorder: const CircleBorder(),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(9),
+        child: Icon(icon, color: Colors.white, size: 22),
+      ),
+    ),
+  );
 }
 
 class _ControlPanel extends StatelessWidget {
@@ -313,22 +488,22 @@ class _ControlPanel extends StatelessWidget {
     if (s.phase == Phase.finished) return '${s.players[s.winner!].name} won!';
     if (!myTurn) {
       return switch (s.phase) {
-        Phase.setup => 'Waiting for $name to settle…',
-        Phase.roll => 'Waiting for $name to roll…',
+        Phase.setup => '$name is settling…',
+        Phase.roll => '$name is about to roll…',
         Phase.storm => '$name is steering the storm…',
-        _ => "$name's turn",
+        _ => '$name is building…',
       };
     }
     return switch (s.phase) {
-      Phase.setup => s.setupPendingVertex == null ? '$name: found a hamlet (tap a glowing corner)' : '$name: lay a path from it',
-      Phase.roll => '$name: roll the dice',
-      Phase.storm => 'A storm! Tap a tile to send it there',
+      Phase.setup => s.setupPendingVertex == null ? 'Found a hamlet on a glowing corner' : 'Lay a path from your new hamlet',
+      Phase.roll => 'Your turn, $name',
+      Phase.storm => 'Storm! Tap a tile to send it there',
       Phase.main => switch (mode) {
-          BuildMode.path => 'Tap a glowing side to build a path',
-          BuildMode.hamlet => 'Tap a glowing corner to found a hamlet',
-          BuildMode.keep => 'Tap one of your hamlets to raise a keep',
-          BuildMode.none => '$name: build, trade, or end your turn',
-        },
+        BuildMode.path => 'Tap a glowing side to build a path',
+        BuildMode.hamlet => 'Tap a glowing corner to found a hamlet',
+        BuildMode.keep => 'Tap a hamlet to raise a keep',
+        BuildMode.none => 'Build, trade, or end your turn',
+      },
       Phase.finished => '',
     };
   }
@@ -337,105 +512,182 @@ class _ControlPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = state;
     final hand = s.players[seat].hand;
-    final roll = s.lastRoll;
-    final offer = s.offer;
+    final color = Palette.players[s.players[seat].color];
     return Container(
-      decoration: const BoxDecoration(
-        color: Palette.parchment,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          if (roll != null) Text('🎲 ${roll.$1}+${roll.$2}=${roll.$1 + roll.$2}  ', style: const TextStyle(fontWeight: FontWeight.bold)),
-          Expanded(child: Text(_status, maxLines: 2, overflow: TextOverflow.ellipsis)),
-        ]),
-        if (error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(error!, style: const TextStyle(color: Color(0xFFC0392B), fontWeight: FontWeight.w600)),
-          ),
-        if (s.log.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(s.log.last, style: TextStyle(color: Palette.ink.withValues(alpha: 0.6), fontSize: 12)),
-          ),
-        if (offer != null) _OfferBanner(state: s, seat: seat, controller: controller),
-        const SizedBox(height: 8),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          for (final r in Resource.values)
-            Expanded(
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                decoration: BoxDecoration(
-                  color: Palette.resource(r).withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Column(children: [
-                  Text(Palette.resourceGlyph(r), style: const TextStyle(fontSize: 18)),
-                  Text('${hand[r]}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  Text(r.label, style: const TextStyle(fontSize: 10)),
-                ]),
+      decoration: parchmentPanel(radius: const BorderRadius.vertical(top: Radius.circular(26))),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (s.lastRoll != null) ...[DicePair(roll: s.lastRoll, size: 30), const SizedBox(width: 10)],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _status,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 17, height: 1.15),
+                        ),
+                        const SizedBox(height: 2),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 250),
+                          child: Text(
+                            error ?? (s.log.isEmpty ? '' : s.log.last),
+                            key: ValueKey(error ?? s.log.length),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: error != null ? Palette.danger : Palette.ink.withValues(alpha: 0.6),
+                              fontWeight: error != null ? FontWeight.w800 : FontWeight.w600,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ),
-        ]),
-        const SizedBox(height: 8),
-        if (myTurn && s.phase == Phase.roll)
-          FilledButton.icon(
-            onPressed: () => controller.submit(RollDice(seat)),
-            icon: const Text('🎲'),
-            label: const Text('Roll dice'),
+              if (s.offer != null) _OfferBanner(state: s, controller: controller),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  for (final r in Resource.values)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: LayoutBuilder(
+                          builder: (_, box) => ResourceCard(resource: r, count: hand[r]!, width: box.maxWidth),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SizedBox(height: 62, child: _actions(context, s, color)),
+            ],
           ),
-        if (myTurn && s.phase == Phase.main)
-          Row(children: [
-            _modeButton('Path', '🪵🪨', BuildMode.path, Rules.pathCost),
-            _modeButton('Hamlet', '🪵🪨🧶🌾', BuildMode.hamlet, Rules.hamletCost),
-            _modeButton('Keep', '🌾×2 🔥×3', BuildMode.keep, Rules.keepCost),
-            const SizedBox(width: 4),
-            IconButton.filledTonal(
-              tooltip: 'Trade',
-              onPressed: () => showTradeSheet(context, controller, s, seat),
-              icon: const Icon(Icons.swap_horiz),
-            ),
-            const SizedBox(width: 4),
-            FilledButton(onPressed: () => controller.submit(EndTurn(seat)), child: const Text('End')),
-          ]),
-      ]),
+        ),
+      ),
     );
   }
 
-  Widget _modeButton(String label, String cost, BuildMode m, ResourceBag price) {
+  Widget _actions(BuildContext context, GameState s, Color color) {
+    if (!myTurn || s.phase == Phase.finished || s.phase == Phase.setup || s.phase == Phase.storm) {
+      return Center(
+        child: Text(
+          myTurn ? '' : 'Waiting for ${s.currentPlayer.name}',
+          style: TextStyle(color: Palette.ink.withValues(alpha: 0.5), fontWeight: FontWeight.w700),
+        ),
+      );
+    }
+    if (s.phase == Phase.roll) {
+      return FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: Palette.danger,
+          textStyle: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 20),
+        ),
+        onPressed: () => controller.submit(RollDice(seat)),
+        icon: const Icon(Icons.casino_rounded, size: 26),
+        label: const Text('Roll the dice'),
+      );
+    }
+    return Row(
+      children: [
+        _build(PieceIcon.path(color: color), 'Path', BuildMode.path, Rules.pathCost),
+        _build(PieceIcon.hamlet(color: color), 'Hamlet', BuildMode.hamlet, Rules.hamletCost),
+        _build(PieceIcon.keep(color: color), 'Keep', BuildMode.keep, Rules.keepCost),
+        const SizedBox(width: 4),
+        _square(Icons.swap_horiz_rounded, 'Trade', Palette.sea, () => showTradeSheet(context, controller, s, seat)),
+        const SizedBox(width: 4),
+        _square(Icons.check_rounded, 'End', Palette.seaDeep, () => controller.submit(EndTurn(seat))),
+      ],
+    );
+  }
+
+  Widget _build(Widget icon, String label, BuildMode m, ResourceBag price) {
     final affordable = bagCovers(state.players[seat].hand, price);
     final selected = mode == m;
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-            backgroundColor: selected ? Palette.sea.withValues(alpha: 0.18) : null,
-            side: BorderSide(color: selected ? Palette.sea : Colors.black26, width: selected ? 2 : 1),
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 200),
+          opacity: affordable ? 1 : 0.4,
+          child: Material(
+            color: selected ? Palette.gold.withValues(alpha: 0.35) : Colors.white.withValues(alpha: 0.7),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: selected ? Palette.gold : Palette.ink.withValues(alpha: 0.12), width: selected ? 2 : 1),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: affordable ? () => onMode(m) : null,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox(height: 22, child: FittedBox(child: icon)),
+                  Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, height: 1.2)),
+                  FittedBox(child: CostRow(price, size: 11)),
+                ],
+              ),
+            ),
           ),
-          onPressed: affordable ? () => onMode(m) : null,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
-            Text(cost, style: const TextStyle(fontSize: 9)),
-          ]),
         ),
       ),
     );
   }
+
+  Widget _square(IconData icon, String label, Color bg, VoidCallback onTap) => SizedBox(
+    width: 56,
+    child: Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: Colors.white, size: 24),
+            Text(
+              label,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _OfferBanner extends StatelessWidget {
-  const _OfferBanner({required this.state, required this.seat, required this.controller});
+  const _OfferBanner({required this.state, required this.controller});
   final GameState state;
-  final int seat;
   final GameController controller;
 
-  String _describe(ResourceBag b) =>
-      [for (final r in Resource.values) if (b[r]! > 0) '${b[r]} ${Palette.resourceGlyph(r)}'].join(' ');
+  Widget _bag(ResourceBag b) => Wrap(
+    spacing: 2,
+    children: [
+      for (final r in Resource.values)
+        if (b[r]! > 0)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${b[r]}', style: const TextStyle(fontWeight: FontWeight.w800)),
+              ResourceIcon(r, size: 18),
+            ],
+          ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -447,22 +699,40 @@ class _OfferBanner extends StatelessWidget {
         if (i != o.from && controller.localSeats.contains(i) && bagCovers(state.players[i].hand, o.want)) i,
     ];
     return Container(
-      margin: const EdgeInsets.only(top: 6),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(color: Palette.sand, borderRadius: BorderRadius.circular(12)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${from.name} offers ${_describe(o.give)}  for  ${_describe(o.want)}',
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        Wrap(spacing: 6, children: [
-          for (final t in takers)
-            FilledButton.tonal(
-              onPressed: () => controller.submit(AcceptTrade(t)),
-              child: Text(controller.localSeats.length > 1 ? '${state.players[t].name} accepts' : 'Accept'),
-            ),
-          if (controller.localSeats.contains(o.from))
-            TextButton(onPressed: () => controller.submit(CancelTrade(o.from)), child: const Text('Withdraw')),
-        ]),
-      ]),
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Palette.gold, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              PlayerDot(color: Palette.players[from.color], size: 18),
+              const SizedBox(width: 6),
+              Text('${from.name} offers ', style: const TextStyle(fontWeight: FontWeight.w700)),
+              _bag(o.give),
+              const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Icon(Icons.east_rounded, size: 16)),
+              _bag(o.want),
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final t in takers)
+                FilledButton.tonal(
+                  onPressed: () => controller.submit(AcceptTrade(t)),
+                  child: Text(controller.localSeats.length > 1 ? '${state.players[t].name} accepts' : 'Accept'),
+                ),
+              if (controller.localSeats.contains(o.from))
+                TextButton(onPressed: () => controller.submit(CancelTrade(o.from)), child: const Text('Withdraw')),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

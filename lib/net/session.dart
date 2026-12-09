@@ -34,7 +34,10 @@ abstract class GameController extends ChangeNotifier {
 /// Pass-and-play: everybody shares one phone. No network at all.
 class LocalGameController extends GameController {
   LocalGameController({required List<String> names, int? seed})
-      : _state = Engine.newGame(names: names, seed: seed ?? Random().nextInt(1 << 31));
+    : _state = Engine.newGame(names: names, seed: seed ?? Random().nextInt(1 << 31));
+
+  /// Resume from a saved or prepared state.
+  LocalGameController.fromState(GameState state) : _state = state;
 
   GameState _state;
   String? _error;
@@ -141,7 +144,10 @@ class HostGameController extends GameController {
           transport.send(jsonEncode({'k': 'lobby', 'names': lobby}));
         } else {
           // A dropped player coming back (new peer id, same name) gets their seat back.
-          final seat = [for (final i in _offline) if (_state!.players[i].name == name) i].firstOrNull;
+          final seat = [
+            for (final i in _offline)
+              if (_state!.players[i].name == name) i,
+          ].firstOrNull;
           if (seat != null) {
             _offline.remove(seat);
             _seats[peer] = seat;

@@ -98,26 +98,32 @@ class Engine {
       !s.buildings.containsKey(v) && s.board.vertices[v].neighbors.every((u) => !s.buildings.containsKey(u));
 
   static List<int> legalHamletSpots(GameState s, int player) => [
-        for (final v in s.board.vertices)
-          if (s.phase == Phase.setup
-              ? _setupNeedsHamlet(s) && hamletSpotFree(s, v.id)
-              : hamletSpotFree(s, v.id) && v.edges.any((e) => s.paths[e] == player))
-            v.id,
-      ];
+    for (final v in s.board.vertices)
+      if (s.phase == Phase.setup
+          ? _setupNeedsHamlet(s) && hamletSpotFree(s, v.id)
+          : hamletSpotFree(s, v.id) && v.edges.any((e) => s.paths[e] == player))
+        v.id,
+  ];
 
   static List<int> legalPathSpots(GameState s, int player) {
     if (s.phase == Phase.setup) {
       final v = s.setupPendingVertex;
       if (v == null) return const [];
-      return [for (final e in s.board.vertices[v].edges) if (!s.paths.containsKey(e)) e];
+      return [
+        for (final e in s.board.vertices[v].edges)
+          if (!s.paths.containsKey(e)) e,
+      ];
     }
-    return [for (final e in s.board.edges) if (_pathConnects(s, player, e.id)) e.id];
+    return [
+      for (final e in s.board.edges)
+        if (_pathConnects(s, player, e.id)) e.id,
+    ];
   }
 
   static List<int> legalKeepSpots(GameState s, int player) => [
-        for (final e in s.buildings.entries)
-          if (e.value.owner == player && !e.value.isKeep) e.key,
-      ];
+    for (final e in s.buildings.entries)
+      if (e.value.owner == player && !e.value.isKeep) e.key,
+  ];
 
   static List<int> stormVictims(GameState s, int tile, int thief) {
     final out = <int>{};
@@ -129,7 +135,10 @@ class Engine {
   }
 
   static int longestPathLength(GameState s, int player) {
-    final mine = [for (final e in s.paths.entries) if (e.value == player) e.key];
+    final mine = [
+      for (final e in s.paths.entries)
+        if (e.value == player) e.key,
+    ];
     var best = 0;
     final used = <int>{};
     int walk(int v) {
@@ -272,7 +281,10 @@ class Engine {
     final holder = s.longestPathHolder;
     final best = lengths.reduce((a, b) => a > b ? a : b);
     if (holder != null && lengths[holder] == best && best >= Rules.longestPathMinimum) return;
-    final leaders = [for (var p = 0; p < lengths.length; p++) if (lengths[p] == best) p];
+    final leaders = [
+      for (var p = 0; p < lengths.length; p++)
+        if (lengths[p] == best) p,
+    ];
     final next = best >= Rules.longestPathMinimum && leaders.length == 1 ? leaders.first : null;
     if (next != holder) {
       s.longestPathHolder = next;

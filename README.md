@@ -3,6 +3,13 @@
 An original hex-island settlement and trading board game for iPhone, built with Flutter.
 2 to 4 players found hamlets, lay paths, raise keeps and trade their way to 10 points.
 
+<p align="center">
+  <img src="docs/screenshots/home.png" width="200">
+  <img src="docs/screenshots/game.png" width="200">
+  <img src="docs/screenshots/trade.png" width="200">
+  <img src="docs/screenshots/handoff.png" width="200">
+</p>
+
 **Made for offline play, like on a plane:**
 
 - **Pass & play** on one phone: no network at all.
@@ -26,6 +33,17 @@ Nearby play needs two real iPhones (the simulator has no Bluetooth). The first t
 
 To install on your own iPhone, open `ios/Runner.xcworkspace` in Xcode. Set **Signing & Capabilities → Team** to your
 Apple ID, and change the bundle id if `com.hexhaven.hexhaven` is taken. Then run.
+
+### Screenshots
+
+All art is painted in code (`lib/ui/art/`): terrain illustrations, pieces, tokens, dice and resource icons. There are
+no image assets to manage. To re-render the screens above after a visual change:
+
+```sh
+flutter test screenshots/render_test.dart --update-goldens --run-skipped   # writes screenshots/out/*.png
+```
+
+Fonts: Fraunces (headings) and Nunito (text), both under the SIL Open Font License (`assets/fonts/`).
 
 ## How to play
 
@@ -75,5 +93,6 @@ relay. The engine, the controllers and the UI stay unchanged.
 - [x] Pass & play with a hand-off screen between turns
 - [x] Nearby host/join over MultipeerConnectivity
 - [ ] Development-card style extras, harbors on the coast
+- [x] Painted art style, animated dice, piece pop-in, glowing tiles when they produce
 - [ ] App icon and sounds
 - [ ] Online play

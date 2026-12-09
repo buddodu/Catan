@@ -1,17 +1,21 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/board.dart';
 import '../engine/state.dart';
+import 'art/paint_utils.dart';
+import 'art/pieces.dart';
+import 'art/terrain_art.dart';
 import 'theme.dart';
 
 /// Maps board lattice coordinates to pixels for a given canvas size.
 class BoardLayout {
   BoardLayout(this.board, Size size) {
     // Lattice spans X in [-5, 5] and Y in [-8, 8]; leave a ring of sea.
-    final w = 10 * sqrt(3) / 2 + 1.6;
-    final h = 16 / 2 + 1.6;
+    final w = 10 * sqrt(3) / 2 + 0.7;
+    final h = 16 / 2 + 1.0;
     hex = min(size.width / w, size.height / h);
     origin = Offset(size.width / 2, size.height / 2);
   }
@@ -24,17 +28,6 @@ class BoardLayout {
   Offset vertex(int v) => lattice(board.vertices[v].x, board.vertices[v].y);
   Offset tile(int t) => lattice(board.tiles[t].cx, board.tiles[t].cy);
   Offset edgeMid(int e) => (vertex(board.edges[e].a) + vertex(board.edges[e].b)) / 2;
-
-  Path hexPath(int t, {double scale = 1}) {
-    final c = tile(t);
-    final p = Path();
-    for (var i = 0; i < 6; i++) {
-      final a = pi / 180 * (60 * i - 90);
-      final o = c + Offset(cos(a), sin(a)) * hex * scale;
-      i == 0 ? p.moveTo(o.dx, o.dy) : p.lineTo(o.dx, o.dy);
-    }
-    return p..close();
-  }
 
   /// Nearest candidate to [pos] within reach, or null.
   int? nearest(Iterable<int> candidates, Offset Function(int) at, Offset pos, {double reach = 0.45}) {
@@ -52,162 +45,183 @@ class BoardLayout {
 }
 
 class Highlights {
-  const Highlights({this.vertices = const [], this.edges = const [], this.tiles = const []});
+  const Highlights({this.vertices = const [], this.edges = const [], this.tiles = const [], this.color});
   final List<int> vertices;
   final List<int> edges;
   final List<int> tiles;
+  final Color? color;
+}
+
+/// Short-lived effects: pieces popping in and tiles that just produced.
+class BoardEffects {
+  const BoardEffects({this.freshVertices = const {}, this.freshEdges = const {}, this.producing = const {}, this.progress = 1});
+  final Set<int> freshVertices;
+  final Set<int> freshEdges;
+  final Set<int> producing;
+  final double progress; // 0 → 1
+}
+
+ui.Paragraph _label(String text, double size, Color color) {
+  final b = ui.ParagraphBuilder(ui.ParagraphStyle(fontFamily: 'Fraunces', fontSize: size, fontWeight: FontWeight.w800, height: 1))
+    ..pushStyle(ui.TextStyle(color: color, fontFamily: 'Fraunces', fontSize: size, fontWeight: FontWeight.w800))
+    ..addText(text);
+  return b.build()..layout(const ui.ParagraphConstraints(width: double.infinity));
+}
+
+/// The sea, beaches, terrain and number tokens never change during a game,
+/// so they are painted once into a picture and reused every frame.
+class _IslandCache {
+  static Board? _board;
+  static Size? _size;
+  static ui.Picture? _picture;
+
+  static ui.Picture get(Board board, Size size) {
+    if (_picture != null && identical(_board, board) && _size == size) return _picture!;
+    final rec = ui.PictureRecorder();
+    paintIsland(Canvas(rec), board, size);
+    _picture?.dispose();
+    _picture = rec.endRecording();
+    _board = board;
+    _size = size;
+    return _picture!;
+  }
+}
+
+void paintIsland(Canvas canvas, Board b, Size size, {bool tokens = true, bool seaOnly = false, bool transparentSea = false}) {
+  final l = BoardLayout(b, size);
+  final rect = Offset.zero & size;
+  if (!transparentSea) {
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          l.origin,
+          size.longestSide * 0.7,
+          [const Color(0xFF2A8A9C), Palette.sea, Palette.seaDeep],
+          [0, 0.45, 1],
+        ),
+    );
+    // Scattered wave glints.
+    final j = Jitter(b.tiles.length * 31 + b.tiles.first.token.hashCode);
+    for (var i = 0; i < 70; i++) {
+      final p = Offset(j.next() * size.width, j.next() * size.height);
+      if ((p - l.origin).distance < l.hex * 4.6) continue;
+      final w = l.hex * j.range(0.12, 0.3);
+      canvas.drawPath(
+        Path()
+          ..moveTo(p.dx - w, p.dy)
+          ..quadraticBezierTo(p.dx - w / 2, p.dy - w * 0.35, p.dx, p.dy)
+          ..quadraticBezierTo(p.dx + w / 2, p.dy - w * 0.35, p.dx + w, p.dy),
+        stroke(Color.fromRGBO(255, 255, 255, j.range(0.08, 0.22)), l.hex * 0.025),
+      );
+    }
+  }
+  if (seaOnly) return;
+  // Shallows, surf, beach.
+  for (final t in b.tiles) {
+    canvas.drawPath(hexagon(l.tile(t.id), l.hex * 1.55), fill(const Color(0x1F9FE6E0)));
+  }
+  for (final t in b.tiles) {
+    canvas.drawPath(hexagon(l.tile(t.id), l.hex * 1.3), fill(const Color(0x2ABFF2EA)));
+  }
+  for (final t in b.tiles) {
+    canvas.drawPath(hexagon(l.tile(t.id), l.hex * 1.18), fill(const Color(0x88FFFFFF)));
+  }
+  for (final t in b.tiles) {
+    canvas.drawPath(hexagon(l.tile(t.id), l.hex * 1.13), fill(const Color(0xFFD9C28C)));
+  }
+  for (final t in b.tiles) {
+    canvas.drawPath(hexagon(l.tile(t.id), l.hex * 1.09), fill(const Color(0xFFEEDDAA)));
+  }
+  // Drop shadow under the tiles to lift them off the sand.
+  for (final t in b.tiles) {
+    canvas.drawPath(hexagon(l.tile(t.id) + Offset(0, l.hex * 0.05), l.hex * 0.95), softShadow(l.hex * 0.04, alpha: 0.3));
+  }
+  for (final t in b.tiles) {
+    canvas.save();
+    canvas.translate(l.tile(t.id).dx, l.tile(t.id).dy);
+    TerrainArt.paintTile(canvas, t.terrain, l.hex * 0.95, t.id + t.q * 13 + t.r * 101);
+    canvas.restore();
+  }
+  if (tokens) {
+    for (final t in b.tiles) {
+      if (t.token != null) Pieces.token(canvas, l.tile(t.id), l.hex, t.token!, label: _label);
+    }
+  }
 }
 
 class BoardPainter extends CustomPainter {
-  BoardPainter(this.state, this.highlights, this.pulse);
+  BoardPainter(this.state, this.highlights, this.pulse, {this.effects = const BoardEffects()});
 
   final GameState state;
   final Highlights highlights;
-  final double pulse; // 0..1 animation for highlights
+  final double pulse; // 0..1, repeating
+  final BoardEffects effects;
 
   @override
   void paint(Canvas canvas, Size size) {
     final l = BoardLayout(state.board, size);
     final b = state.board;
+    canvas.drawPicture(_IslandCache.get(b, size));
 
-    // Island shadow and sand rim.
-    for (final t in b.tiles) {
-      canvas.drawPath(l.hexPath(t.id, scale: 1.12), Paint()..color = Palette.sand);
-    }
-
-    for (final t in b.tiles) {
-      final path = l.hexPath(t.id, scale: 0.97);
-      canvas.drawPath(path, Paint()..color = Palette.terrain(t.terrain));
-      canvas.drawPath(
-          path,
-          Paint()
-            ..color = Colors.black.withValues(alpha: 0.18)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = l.hex * 0.04);
-      final c = l.tile(t.id);
-      _text(canvas, Palette.terrainGlyph(t.terrain), c - Offset(0, l.hex * 0.45), l.hex * 0.34);
-      if (t.token != null) _token(canvas, l, c + Offset(0, l.hex * 0.12), t.token!);
-      if (t.id == state.stormTile) {
-        canvas.drawCircle(c, l.hex * 0.42, Paint()..color = Colors.black.withValues(alpha: 0.45));
-        _text(canvas, '⛈️', c, l.hex * 0.5);
+    // Tiles that just produced glow warmly.
+    if (effects.producing.isNotEmpty && effects.progress < 1) {
+      final a = sin(effects.progress * pi);
+      for (final t in effects.producing) {
+        canvas.drawPath(
+          hexagon(l.tile(t), l.hex * 0.92),
+          stroke(Color.fromRGBO(255, 236, 160, 0.9 * a), l.hex * 0.1)..maskFilter = MaskFilter.blur(BlurStyle.normal, l.hex * 0.05),
+        );
       }
     }
 
-    // Legal tile targets (moving the storm).
+    Pieces.storm(canvas, l.tile(state.stormTile), l.hex, pulse);
+
+    final hl = highlights.color ?? Colors.white;
     for (final t in highlights.tiles) {
-      canvas.drawPath(
-          l.hexPath(t, scale: 0.9),
-          Paint()
-            ..color = Colors.white.withValues(alpha: 0.5 + 0.4 * pulse)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = l.hex * 0.08);
+      canvas.drawPath(hexagon(l.tile(t), l.hex * 0.88), stroke(hl.withValues(alpha: 0.45 + 0.45 * pulse), l.hex * 0.07));
     }
 
-    // Paths.
     for (final e in state.paths.entries) {
       final edge = b.edges[e.key];
-      final a = l.vertex(edge.a), z = l.vertex(edge.b);
-      final shrink = (z - a) * 0.14;
-      final p1 = a + shrink, p2 = z - shrink;
-      canvas.drawLine(p1, p2, Paint()
-        ..color = Colors.black.withValues(alpha: 0.55)
-        ..strokeWidth = l.hex * 0.2
-        ..strokeCap = StrokeCap.round);
-      canvas.drawLine(p1, p2, Paint()
-        ..color = Palette.players[state.players[e.value].color]
-        ..strokeWidth = l.hex * 0.13
-        ..strokeCap = StrokeCap.round);
+      var a = l.vertex(edge.a), z = l.vertex(edge.b);
+      if (effects.freshEdges.contains(e.key) && effects.progress < 1) {
+        final m = (a + z) / 2;
+        final k = Curves.easeOutBack.transform(effects.progress);
+        a = m + (a - m) * k;
+        z = m + (z - m) * k;
+      }
+      Pieces.path(canvas, a, z, l.hex, Palette.players[state.players[e.value].color]);
     }
 
     for (final e in highlights.edges) {
-      canvas.drawCircle(l.edgeMid(e), l.hex * (0.1 + 0.04 * pulse), Paint()..color = Colors.white.withValues(alpha: 0.85));
+      final m = l.edgeMid(e);
+      canvas.drawCircle(m, l.hex * (0.16 + 0.04 * pulse), fill(const Color(0x33000000)));
+      canvas.drawCircle(m, l.hex * (0.13 + 0.04 * pulse), fill(hl.withValues(alpha: 0.35)));
+      canvas.drawCircle(m, l.hex * 0.08, fill(hl));
+      canvas.drawCircle(m, l.hex * 0.08, stroke(const Color(0xAA000000), 1.4));
     }
 
-    // Buildings.
-    for (final e in state.buildings.entries) {
-      _building(canvas, l, l.vertex(e.key), Palette.players[state.players[e.value.owner].color], e.value.isKeep);
+    // Buildings, back to front so lower ones overlap higher ones.
+    final order = state.buildings.keys.toList()..sort((x, y) => b.vertices[x].y.compareTo(b.vertices[y].y));
+    for (final v in order) {
+      final bld = state.buildings[v]!;
+      final color = Palette.players[state.players[bld.owner].color];
+      final scale = effects.freshVertices.contains(v) && effects.progress < 1 ? Curves.elasticOut.transform(effects.progress) : 1.0;
+      bld.isKeep
+          ? Pieces.keep(canvas, l.vertex(v), l.hex, color, scale: scale)
+          : Pieces.hamlet(canvas, l.vertex(v), l.hex, color, scale: scale);
     }
 
     for (final v in highlights.vertices) {
       final c = l.vertex(v);
-      canvas.drawCircle(c, l.hex * (0.14 + 0.05 * pulse), Paint()..color = Colors.white.withValues(alpha: 0.9));
-      canvas.drawCircle(
-          c,
-          l.hex * (0.14 + 0.05 * pulse),
-          Paint()
-            ..color = Palette.ink.withValues(alpha: 0.6)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5);
+      canvas.drawCircle(c, l.hex * (0.23 + 0.05 * pulse), fill(const Color(0x33000000)));
+      canvas.drawCircle(c, l.hex * (0.2 + 0.05 * pulse), fill(hl.withValues(alpha: 0.35)));
+      canvas.drawCircle(c, l.hex * 0.1, fill(hl.withValues(alpha: 0.95)));
+      canvas.drawCircle(c, l.hex * 0.1, stroke(const Color(0x99000000), 1.4));
     }
-  }
-
-  void _token(Canvas canvas, BoardLayout l, Offset c, int n) {
-    final r = l.hex * 0.27;
-    canvas.drawCircle(c, r, Paint()..color = Palette.parchment);
-    canvas.drawCircle(
-        c,
-        r,
-        Paint()
-          ..color = Colors.black.withValues(alpha: 0.3)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1);
-    final hot = n == 6 || n == 8;
-    _text(canvas, '$n', c - Offset(0, r * 0.18), r * 0.95,
-        color: hot ? const Color(0xFFC0392B) : Palette.ink, weight: FontWeight.w800);
-    // Pips: how many ways two dice make this number.
-    final pips = 6 - (7 - n).abs();
-    for (var i = 0; i < pips; i++) {
-      final x = c.dx + (i - (pips - 1) / 2) * r * 0.2;
-      canvas.drawCircle(Offset(x, c.dy + r * 0.55), r * 0.07, Paint()..color = hot ? const Color(0xFFC0392B) : Palette.ink);
-    }
-  }
-
-  void _building(Canvas canvas, BoardLayout l, Offset c, Color color, bool keep) {
-    final s = l.hex * (keep ? 0.24 : 0.18);
-    final p = Path();
-    if (keep) {
-      // A crenellated tower.
-      p
-        ..moveTo(c.dx - s, c.dy + s)
-        ..lineTo(c.dx - s, c.dy - s)
-        ..lineTo(c.dx - s * 0.5, c.dy - s)
-        ..lineTo(c.dx - s * 0.5, c.dy - s * 0.6)
-        ..lineTo(c.dx, c.dy - s * 0.6)
-        ..lineTo(c.dx, c.dy - s)
-        ..lineTo(c.dx + s * 0.5, c.dy - s)
-        ..lineTo(c.dx + s * 0.5, c.dy - s * 0.6)
-        ..lineTo(c.dx + s, c.dy - s * 0.6)
-        ..lineTo(c.dx + s, c.dy + s)
-        ..close();
-    } else {
-      // A small cottage.
-      p
-        ..moveTo(c.dx - s, c.dy + s * 0.8)
-        ..lineTo(c.dx - s, c.dy - s * 0.1)
-        ..lineTo(c.dx, c.dy - s)
-        ..lineTo(c.dx + s, c.dy - s * 0.1)
-        ..lineTo(c.dx + s, c.dy + s * 0.8)
-        ..close();
-    }
-    canvas.drawPath(p.shift(const Offset(1.5, 2)), Paint()..color = Colors.black.withValues(alpha: 0.4));
-    canvas.drawPath(p, Paint()..color = color);
-    canvas.drawPath(
-        p,
-        Paint()
-          ..color = Colors.black.withValues(alpha: 0.7)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5);
-  }
-
-  void _text(Canvas canvas, String text, Offset center, double size, {Color color = Palette.ink, FontWeight? weight}) {
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(fontSize: size, color: color, fontWeight: weight, height: 1)),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
   }
 
   @override
-  bool shouldRepaint(BoardPainter old) =>
-      old.state != state || old.highlights != highlights || old.pulse != pulse;
+  bool shouldRepaint(BoardPainter old) => true;
 }

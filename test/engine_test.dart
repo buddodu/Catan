@@ -7,16 +7,7 @@ import 'package:hexhaven/engine/engine.dart';
 import 'package:hexhaven/engine/models.dart';
 import 'package:hexhaven/engine/state.dart';
 
-/// Plays the setup round greedily: each player takes the first legal spot.
-GameState playSetup(GameState s) {
-  while (s.phase == Phase.setup) {
-    final p = s.current;
-    final v = Engine.legalHamletSpots(s, p).first;
-    s = Engine.apply(s, PlaceHamlet(p, v));
-    s = Engine.apply(s, PlacePath(p, Engine.legalPathSpots(s, p).first));
-  }
-  return s;
-}
+import 'support/bots.dart';
 
 void main() {
   group('board', () {

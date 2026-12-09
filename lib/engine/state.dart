@@ -14,11 +14,8 @@ class Player {
 
   Map<String, dynamic> toJson() => {'name': name, 'color': color, 'hand': bagToJson(hand)};
 
-  factory Player.fromJson(Map<String, dynamic> j) => Player(
-        name: j['name'] as String,
-        color: j['color'] as int,
-        hand: bagFromJson((j['hand'] as Map).cast<String, dynamic>()),
-      );
+  factory Player.fromJson(Map<String, dynamic> j) =>
+      Player(name: j['name'] as String, color: j['color'] as int, hand: bagFromJson((j['hand'] as Map).cast<String, dynamic>()));
 }
 
 class Building {
@@ -38,10 +35,10 @@ class TradeOffer {
 
   Map<String, dynamic> toJson() => {'from': from, 'give': bagToJson(give), 'want': bagToJson(want)};
   factory TradeOffer.fromJson(Map<String, dynamic> j) => TradeOffer(
-        from: j['from'] as int,
-        give: bagFromJson((j['give'] as Map).cast<String, dynamic>()),
-        want: bagFromJson((j['want'] as Map).cast<String, dynamic>()),
-      );
+    from: j['from'] as int,
+    give: bagFromJson((j['give'] as Map).cast<String, dynamic>()),
+    want: bagFromJson((j['want'] as Map).cast<String, dynamic>()),
+  );
 }
 
 /// The full, serializable state of one game.
@@ -68,9 +65,9 @@ class GameState {
     this.turn = 1,
     this.version = 0,
     List<String>? log,
-  })  : buildings = buildings ?? {},
-        paths = paths ?? {},
-        log = log ?? [];
+  }) : buildings = buildings ?? {},
+       paths = paths ?? {},
+       log = log ?? [];
 
   final Board board;
   final List<Player> players;
@@ -104,44 +101,44 @@ class GameState {
   Player get currentPlayer => players[current];
 
   GameState copy() => GameState(
-        board: board,
-        players: [for (final p in players) p.copy()],
-        rngState: rngState,
-        stormTile: stormTile,
-        phase: phase,
-        current: current,
-        setupTurn: setupTurn,
-        setupPendingVertex: setupPendingVertex,
-        buildings: Map.of(buildings),
-        paths: Map.of(paths),
-        lastRoll: lastRoll,
-        longestPathHolder: longestPathHolder,
-        winner: winner,
-        offer: offer,
-        turn: turn,
-        version: version,
-        log: List.of(log),
-      );
+    board: board,
+    players: [for (final p in players) p.copy()],
+    rngState: rngState,
+    stormTile: stormTile,
+    phase: phase,
+    current: current,
+    setupTurn: setupTurn,
+    setupPendingVertex: setupPendingVertex,
+    buildings: Map.of(buildings),
+    paths: Map.of(paths),
+    lastRoll: lastRoll,
+    longestPathHolder: longestPathHolder,
+    winner: winner,
+    offer: offer,
+    turn: turn,
+    version: version,
+    log: List.of(log),
+  );
 
   Map<String, dynamic> toJson() => {
-        'board': board.toJson(),
-        'players': [for (final p in players) p.toJson()],
-        'rng': rngState,
-        'storm': stormTile,
-        'phase': phase.name,
-        'current': current,
-        'setupTurn': setupTurn,
-        'setupPending': setupPendingVertex,
-        'buildings': {for (final e in buildings.entries) '${e.key}': e.value.toJson()},
-        'paths': {for (final e in paths.entries) '${e.key}': e.value},
-        'roll': lastRoll == null ? null : [lastRoll!.$1, lastRoll!.$2],
-        'longest': longestPathHolder,
-        'winner': winner,
-        'offer': offer?.toJson(),
-        'turn': turn,
-        'version': version,
-        'log': log,
-      };
+    'board': board.toJson(),
+    'players': [for (final p in players) p.toJson()],
+    'rng': rngState,
+    'storm': stormTile,
+    'phase': phase.name,
+    'current': current,
+    'setupTurn': setupTurn,
+    'setupPending': setupPendingVertex,
+    'buildings': {for (final e in buildings.entries) '${e.key}': e.value.toJson()},
+    'paths': {for (final e in paths.entries) '${e.key}': e.value},
+    'roll': lastRoll == null ? null : [lastRoll!.$1, lastRoll!.$2],
+    'longest': longestPathHolder,
+    'winner': winner,
+    'offer': offer?.toJson(),
+    'turn': turn,
+    'version': version,
+    'log': log,
+  };
 
   factory GameState.fromJson(Map<String, dynamic> j) {
     final roll = j['roll'] as List?;

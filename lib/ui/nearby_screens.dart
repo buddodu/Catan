@@ -7,6 +7,7 @@ import '../net/nearby_transport.dart';
 import '../net/session.dart';
 import 'game_screen.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 Future<String?> _askName(BuildContext context, String title) {
   final ctl = TextEditingController();
@@ -14,7 +15,11 @@ Future<String?> _askName(BuildContext context, String title) {
     context: context,
     builder: (_) => AlertDialog(
       title: Text(title),
-      content: TextField(controller: ctl, autofocus: true, decoration: const InputDecoration(hintText: 'Your name')),
+      content: TextField(
+        controller: ctl,
+        autofocus: true,
+        decoration: const InputDecoration(hintText: 'Your name'),
+      ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
@@ -88,22 +93,32 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
         child: _problem != null
             ? Text(_problem!)
             : host == null
-                ? const Center(child: CircularProgressIndicator())
-                : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    const Text('Waiting for nearby players. Ask them to tap "Join a nearby game".'),
-                    const SizedBox(height: 16),
-                    for (var i = 0; i < host.lobby.length; i++)
-                      ListTile(
-                        leading: CircleAvatar(backgroundColor: Palette.players[i]),
-                        title: Text(host.lobby[i]),
-                        subtitle: i == 0 ? const Text('Host (you)') : null,
-                      ),
-                    const Spacer(),
-                    FilledButton(
-                      onPressed: host.canStart ? _start : null,
-                      child: Text(host.canStart ? 'Start with ${host.lobby.length} players' : 'Need at least one more player'),
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const _Beacon(),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Waiting for nearby players…',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 20),
+                  ),
+                  const Text('Ask them to tap "Join a nearby game".', textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  for (var i = 0; i < host.lobby.length; i++)
+                    ListTile(
+                      leading: PlayerDot(color: Palette.players[i], size: 32),
+                      title: Text(host.lobby[i], style: const TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: i == 0 ? const Text('Host (you)') : null,
                     ),
-                  ]),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: host.canStart ? _start : null,
+                    child: Text(host.canStart ? 'Start with ${host.lobby.length} players' : 'Need at least one more player'),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -176,29 +191,43 @@ class _JoinScreenState extends State<JoinScreen> {
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: lobby.isNotEmpty
-            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('Seated! Waiting for the host to start…'),
-                const SizedBox(height: 12),
-                for (var i = 0; i < lobby.length; i++)
-                  ListTile(leading: CircleAvatar(backgroundColor: Palette.players[i]), title: Text(lobby[i])),
-              ])
-            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('Looking for tables nearby…'),
-                const SizedBox(height: 8),
-                const LinearProgressIndicator(),
-                const SizedBox(height: 12),
-                for (final t in _tables.entries)
-                  Card(
-                    child: ListTile(
-                      title: Text("${t.value}'s table"),
-                      trailing: _joining == t.key ? const CircularProgressIndicator() : const Icon(Icons.chevron_right),
-                      onTap: () async {
-                        setState(() => _joining = t.key);
-                        await _transport?.joinGame(t.key);
-                      },
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Seated! Waiting for the host to start…'),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < lobby.length; i++)
+                    ListTile(
+                      leading: PlayerDot(color: Palette.players[i], size: 32),
+                      title: Text(lobby[i]),
                     ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const _Beacon(),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Looking for tables nearby…',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 20),
                   ),
-              ]),
+                  const SizedBox(height: 12),
+                  for (final t in _tables.entries)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.table_restaurant_rounded, color: Palette.sea),
+                        title: Text("${t.value}'s table", style: const TextStyle(fontWeight: FontWeight.w800)),
+                        trailing: _joining == t.key ? const CircularProgressIndicator() : const Icon(Icons.chevron_right),
+                        onTap: () async {
+                          setState(() => _joining = t.key);
+                          await _transport?.joinGame(t.key);
+                        },
+                      ),
+                    ),
+                ],
+              ),
       ),
     );
   }
@@ -222,4 +251,55 @@ class _OwnedGameState extends State<_OwnedGame> {
 
   @override
   Widget build(BuildContext context) => GameScreen(controller: widget.controller);
+}
+
+/// Pulsing rings that show the phone is broadcasting or listening.
+class _Beacon extends StatefulWidget {
+  const _Beacon();
+
+  @override
+  State<_Beacon> createState() => _BeaconState();
+}
+
+class _BeaconState extends State<_Beacon> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat();
+
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 120,
+    child: AnimatedBuilder(
+      animation: _a,
+      builder: (_, _) => Stack(
+        alignment: Alignment.center,
+        children: [
+          for (var i = 0; i < 3; i++)
+            Builder(
+              builder: (_) {
+                final t = (_a.value + i / 3) % 1;
+                return Container(
+                  width: 40 + t * 80,
+                  height: 40 + t * 80,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Palette.sea.withValues(alpha: 1 - t), width: 3),
+                  ),
+                );
+              },
+            ),
+          Container(
+            width: 48,
+            height: 48,
+            decoration: const BoxDecoration(shape: BoxShape.circle, color: Palette.sea),
+            child: const Icon(Icons.cell_tower_rounded, color: Colors.white),
+          ),
+        ],
+      ),
+    ),
+  );
 }

@@ -1,63 +1,159 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../engine/board.dart';
 import '../engine/models.dart';
 import '../net/session.dart';
+import 'art/paint_utils.dart';
+import 'board_painter.dart';
 import 'game_screen.dart';
 import 'nearby_screens.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, this.animate = true});
+  final bool animate;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _drift = AnimationController(vsync: this, duration: const Duration(seconds: 30));
+  final Board _island = Board.generate(20261209);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) _drift.repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _drift.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Palette.sea,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('⬢', textAlign: TextAlign.center, style: TextStyle(fontSize: 64, color: Palette.sand)),
-              const Text('Hexhaven',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1)),
-              Text('Settle the island. Trade. Outbuild your rivals.',
-                  textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: 0.8))),
-              const SizedBox(height: 40),
-              _bigButton(context, '📱  Pass & play on this phone', () => _startLocal(context)),
-              _bigButton(context, '📡  Host a nearby game', () => Navigator.push(
-                  context, MaterialPageRoute<void>(builder: (_) => const HostLobbyScreen()))),
-              _bigButton(context, '🔎  Join a nearby game', () => Navigator.push(
-                  context, MaterialPageRoute<void>(builder: (_) => const JoinScreen()))),
-              const SizedBox(height: 12),
-              Text('Nearby games work without internet. In airplane mode, turn Bluetooth and Wi-Fi back on.',
-                  textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 12)),
-              const SizedBox(height: 12),
-              TextButton(
-                onPressed: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const _Rules()),
-                child: const Text('How to play', style: TextStyle(color: Colors.white)),
-              ),
-            ]),
+      backgroundColor: Palette.seaDeep,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _drift,
+              builder: (_, child) {
+                final t = Curves.easeInOut.transform(_drift.value);
+                return Transform.translate(
+                  offset: Offset(0, -6 + t * 12),
+                  child: Transform.rotate(angle: -0.05 + t * 0.06, child: child),
+                );
+              },
+              child: RepaintBoundary(child: CustomPaint(painter: _IslandPainter(_island))),
+            ),
           ),
-        ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Palette.night.withValues(alpha: 0.85),
+                    Palette.night.withValues(alpha: 0.0),
+                    Palette.night.withValues(alpha: 0.0),
+                    Palette.night.withValues(alpha: 0.95),
+                  ],
+                  stops: const [0.04, 0.2, 0.55, 0.66],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Hexhaven',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: display,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 58,
+                      color: Palette.parchment,
+                      letterSpacing: 0.5,
+                      shadows: [Shadow(color: Color(0xAA000000), blurRadius: 18, offset: Offset(0, 4))],
+                    ),
+                  ),
+                  Text(
+                    'Settle the island. Trade with rivals.\nRaise the greatest keep.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Palette.sand.withValues(alpha: 0.95),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                      shadows: const [Shadow(color: Color(0xAA000000), blurRadius: 8)],
+                    ),
+                  ),
+                  const Spacer(),
+                  _MenuCard(
+                    icon: Icons.groups_rounded,
+                    title: 'Pass & play',
+                    subtitle: '2 to 4 players on this phone',
+                    accent: Palette.players[0],
+                    onTap: () => _startLocal(context),
+                  ),
+                  _MenuCard(
+                    icon: Icons.cell_tower_rounded,
+                    title: 'Host a nearby game',
+                    subtitle: 'Friends join from their iPhones',
+                    accent: Palette.players[1],
+                    onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const HostLobbyScreen())),
+                  ),
+                  _MenuCard(
+                    icon: Icons.radar_rounded,
+                    title: 'Join a nearby game',
+                    subtitle: 'Find a table close by',
+                    accent: Palette.players[3],
+                    onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const JoinScreen())),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.airplanemode_active_rounded, size: 15, color: Palette.sand.withValues(alpha: 0.8)),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'No internet needed, works in airplane mode',
+                          style: TextStyle(color: Palette.sand.withValues(alpha: 0.8), fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  TextButton.icon(
+                    onPressed: () =>
+                        showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const RulesSheet()),
+                    icon: const Icon(Icons.menu_book_rounded, color: Palette.sand, size: 18),
+                    label: const Text(
+                      'How to play',
+                      style: TextStyle(color: Palette.sand, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
-
-  Widget _bigButton(BuildContext context, String label, VoidCallback onTap) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: Palette.parchment,
-            foregroundColor: Palette.ink,
-            minimumSize: const Size.fromHeight(58),
-            textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-          ),
-          onPressed: onTap,
-          child: Text(label),
-        ),
-      );
 
   Future<void> _startLocal(BuildContext context) async {
     final names = await showDialog<List<String>>(context: context, builder: (_) => const _PlayerSetupDialog());
@@ -65,6 +161,89 @@ class HomeScreen extends StatelessWidget {
     final controller = LocalGameController(names: names);
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GameScreen(controller: controller)));
     controller.dispose();
+  }
+}
+
+class _IslandPainter extends CustomPainter {
+  _IslandPainter(this.board);
+  final Board board;
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Sea everywhere, with the island sitting between the title and the menu.
+    paintIsland(canvas, board, Size(size.width, size.height), tokens: false, seaOnly: true);
+    canvas.save();
+    final island = Size(size.width * 0.96, size.height * 0.34);
+    canvas.translate(size.width * 0.02, size.height * 0.25);
+    paintIsland(canvas, board, island, tokens: true, transparentSea: true);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_IslandPainter old) => old.board != board;
+}
+
+class _MenuCard extends StatelessWidget {
+  const _MenuCard({required this.icon, required this.title, required this.subtitle, required this.accent, required this.onTap});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 16, offset: Offset(0, 6))],
+      ),
+      child: Material(
+        color: Palette.parchment,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [lighten(accent, 0.15), darken(accent, 0.15)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(icon, color: Colors.white),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 19, color: Palette.ink),
+                      ),
+                      Text(
+                        subtitle,
+                        style: TextStyle(color: Palette.ink.withValues(alpha: 0.6), fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: Palette.ink.withValues(alpha: 0.4)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -76,11 +255,7 @@ class _PlayerSetupDialog extends StatefulWidget {
 }
 
 class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
-  final _names = [
-    TextEditingController(text: 'Player 1'),
-    TextEditingController(text: 'Player 2'),
-    TextEditingController(text: 'Player 3'),
-  ];
+  final _names = [for (var i = 0; i < 3; i++) TextEditingController(text: Palette.playerNames[i])];
 
   @override
   void dispose() {
@@ -94,65 +269,131 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Who is playing?'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        for (var i = 0; i < _names.length; i++)
-          Row(children: [
-            CircleAvatar(radius: 10, backgroundColor: Palette.players[i]),
-            const SizedBox(width: 10),
-            Expanded(child: TextField(controller: _names[i])),
-            if (_names.length > 2)
-              IconButton(onPressed: () => setState(() => _names.removeAt(i).dispose()), icon: const Icon(Icons.remove_circle_outline)),
-          ]),
-        if (_names.length < 4)
-          TextButton.icon(
-            onPressed: () => setState(() => _names.add(TextEditingController(text: 'Player ${_names.length + 1}'))),
-            icon: const Icon(Icons.add),
-            label: const Text('Add player'),
-          ),
-      ]),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < _names.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  PlayerDot(color: Palette.players[i], size: 28),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(controller: _names[i], textCapitalization: TextCapitalization.words),
+                  ),
+                  if (_names.length > 2)
+                    IconButton(
+                      onPressed: () => setState(() => _names.removeAt(i).dispose()),
+                      icon: Icon(Icons.remove_circle_outline_rounded, color: Palette.ink.withValues(alpha: 0.4)),
+                    ),
+                ],
+              ),
+            ),
+          if (_names.length < 4)
+            TextButton.icon(
+              onPressed: () => setState(() => _names.add(TextEditingController(text: Palette.playerNames[_names.length]))),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add player'),
+            ),
+        ],
+      ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
           onPressed: () => Navigator.pop(context, [
-            for (var i = 0; i < _names.length; i++) _names[i].text.trim().isEmpty ? 'Player ${i + 1}' : _names[i].text.trim(),
+            for (var i = 0; i < _names.length; i++) _names[i].text.trim().isEmpty ? Palette.playerNames[i] : _names[i].text.trim(),
           ]),
-          child: const Text('Start'),
+          child: const Text('Set sail'),
         ),
       ],
     );
   }
 }
 
-class _Rules extends StatelessWidget {
-  const _Rules();
+class RulesSheet extends StatelessWidget {
+  const RulesSheet({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Text('''How to play Hexhaven
-
-Goal: be first to ${Rules.victoryPoints} points.
-• Hamlet = ${Rules.hamletPoints} point, Keep = ${Rules.keepPoints} points.
-• Longest Path (at least ${Rules.longestPathMinimum} connected paths) = ${Rules.longestPathPoints} points.
-
-Setup: each player founds two hamlets, each with a path. The order snakes (1-2-3-3-2-1). Your second hamlet gives you one card from each tile it touches.
-
-Your turn:
-1. Roll the dice. Every tile showing that number yields its resource to each hamlet (1 card) and keep (2 cards) on its corners.
-2. Build and trade as much as you like.
-3. End your turn.
-
-Costs:
-• Path: 🪵 Timber + 🪨 Stone
-• Hamlet: 🪵 + 🪨 + 🧶 Wool + 🌾 Grain (at least two sides from any building, and on one of your paths)
-• Keep (upgrade a hamlet): 🌾🌾 + 🔥🔥🔥 Ember
-
-A roll of 7 brings the storm ⛈️: anyone holding more than ${Rules.stormHandLimit} cards loses half (the cards they hold most of). Then you move the storm to any tile, and it stops that tile producing. You also raid one card from a player with a building there.
-
-Trading: the harbor trades ${Rules.bankRate}:1, or ${Rules.keepBankRate}:1 once you own a keep. You can also offer a trade to other players, and anyone who has the cards may accept.
-'''),
+    final t = Theme.of(context).textTheme;
+    Widget h(String s) => Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 6),
+      child: Text(s, style: t.titleMedium),
+    );
+    Widget p(String s) => Text(s, style: const TextStyle(fontSize: 15, height: 1.4));
+    Widget cost(Widget icon, String name, ResourceBag c, String note) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          SizedBox(width: 36, child: icon),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 66,
+            child: Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          CostRow(c, size: 20),
+          const Spacer(),
+          Text(
+            note,
+            style: TextStyle(color: Palette.ink.withValues(alpha: 0.6), fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+    const c = Color(0xFFD9483B);
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.85,
+      builder: (_, scroll) => ListView(
+        controller: scroll,
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 32),
+        children: [
+          Text('How to play', style: t.headlineMedium),
+          p('Be the first to reach ${Rules.victoryPoints} points.'),
+          h('Build'),
+          cost(const PieceIcon.path(color: c, size: 32), 'Path', Rules.pathCost, ''),
+          cost(const PieceIcon.hamlet(color: c, size: 32), 'Hamlet', Rules.hamletCost, '1 point'),
+          cost(const PieceIcon.keep(color: c, size: 32), 'Keep', Rules.keepCost, '2 points'),
+          p(
+            'Hamlets need two sides of space from any building, and must sit on one of your paths. '
+            'A keep upgrades a hamlet and collects double. The longest unbroken road of ${Rules.longestPathMinimum}+ paths earns ${Rules.longestPathPoints} points.',
+          ),
+          h('Setup'),
+          p(
+            'Each player founds two hamlets, each with a path. The order snakes: 1, 2, 3, 3, 2, 1. Your second hamlet gives you one card from every tile it touches.',
+          ),
+          h('Your turn'),
+          p(
+            'Roll the dice. Every tile showing that number pays its resource to the buildings on its corners. Then build and trade as much as you like, and end your turn.',
+          ),
+          h('The storm'),
+          p(
+            'A roll of 7 brings the storm. Anyone holding more than ${Rules.stormHandLimit} cards loses half of them, starting with what they hold most. '
+            'The roller moves the storm onto any tile, which stops that tile from producing, and raids a card from a player with a building there.',
+          ),
+          h('Trading'),
+          p(
+            'The harbor trades ${Rules.bankRate} of one resource for 1 of another, or ${Rules.keepBankRate} for 1 once you own a keep. You can also offer a trade to everyone, and anyone who has the cards can accept.',
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              for (final r in Resource.values)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ResourceIcon(r, size: 26),
+                    const SizedBox(width: 4),
+                    Text(r.label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ],
+                ),
+            ],
+          ),
+          SizedBox(height: max(0, MediaQuery.of(context).padding.bottom)),
+        ],
       ),
     );
   }

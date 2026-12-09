@@ -1,66 +1,69 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../engine/models.dart';
-
 class Palette {
-  static const sea = Color(0xFF1E5F7A);
-  static const seaDeep = Color(0xFF123F55);
-  static const sand = Color(0xFFE9D8A6);
-  static const ink = Color(0xFF1B1B1F);
-  static const parchment = Color(0xFFFBF5E6);
+  static const sea = Color(0xFF1C6B7E);
+  static const seaDeep = Color(0xFF0B3443);
+  static const night = Color(0xFF0A2733);
+  static const sand = Color(0xFFEEDDAA);
+  static const ink = Color(0xFF2A211B);
+  static const parchment = Color(0xFFFAF3E3);
+  static const parchmentDark = Color(0xFFEFE2C4);
+  static const gold = Color(0xFFE7B04A);
+  static const danger = Color(0xFFB8322A);
 
   static const players = [
-    Color(0xFFD64545), // ember red
-    Color(0xFF3D7DD8), // tide blue
-    Color(0xFFF2A93B), // amber
-    Color(0xFF8E5BD6), // dusk violet
+    Color(0xFFD9483B), // ember red
+    Color(0xFF3B7DD8), // tide blue
+    Color(0xFFF2F0E6), // pearl
+    Color(0xFFE88B2E), // amber
   ];
 
-  static Color terrain(Terrain t) => switch (t) {
-        Terrain.forest => const Color(0xFF3F7D3A),
-        Terrain.quarry => const Color(0xFF9A8F86),
-        Terrain.pasture => const Color(0xFF9BCB5E),
-        Terrain.fields => const Color(0xFFE3B945),
-        Terrain.emberPeaks => const Color(0xFFB4533A),
-        Terrain.wastes => const Color(0xFFD8C79B),
-      };
-
-  static String terrainGlyph(Terrain t) => switch (t) {
-        Terrain.forest => '🌲',
-        Terrain.quarry => '🪨',
-        Terrain.pasture => '🐑',
-        Terrain.fields => '🌾',
-        Terrain.emberPeaks => '🔥',
-        Terrain.wastes => '🏜️',
-      };
-
-  static String resourceGlyph(Resource r) => switch (r) {
-        Resource.timber => '🪵',
-        Resource.stone => '🪨',
-        Resource.wool => '🧶',
-        Resource.grain => '🌾',
-        Resource.ember => '🔥',
-      };
-
-  static Color resource(Resource r) => switch (r) {
-        Resource.timber => terrain(Terrain.forest),
-        Resource.stone => terrain(Terrain.quarry),
-        Resource.wool => terrain(Terrain.pasture),
-        Resource.grain => terrain(Terrain.fields),
-        Resource.ember => terrain(Terrain.emberPeaks),
-      };
+  static const playerNames = ['Ember', 'Tide', 'Pearl', 'Amber'];
 }
 
+const display = 'Fraunces';
+
 ThemeData hexhavenTheme() {
-  final scheme = ColorScheme.fromSeed(seedColor: Palette.sea, brightness: Brightness.light).copyWith(
-    surface: Palette.parchment,
-  );
-  return ThemeData(
-    colorScheme: scheme,
+  final scheme = ColorScheme.fromSeed(
+    seedColor: Palette.sea,
+    brightness: Brightness.light,
+  ).copyWith(primary: Palette.seaDeep, surface: Palette.parchment);
+  final base = ThemeData(colorScheme: scheme, useMaterial3: true, fontFamily: 'Nunito');
+  return base.copyWith(
     scaffoldBackgroundColor: Palette.parchment,
-    useMaterial3: true,
+    textTheme: base.textTheme.copyWith(
+      headlineLarge: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, color: Palette.ink),
+      headlineMedium: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, color: Palette.ink),
+      titleLarge: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, color: Palette.ink),
+      titleMedium: const TextStyle(fontFamily: display, fontWeight: FontWeight.w600, fontSize: 18, color: Palette.ink),
+    ),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Palette.seaDeep,
+      foregroundColor: Colors.white,
+      titleTextStyle: TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white),
+    ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size(48, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+      style: FilledButton.styleFrom(
+        backgroundColor: Palette.seaDeep,
+        minimumSize: const Size(48, 50),
+        textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: Palette.parchment,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      titleTextStyle: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 24, color: Palette.ink),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Palette.parchment,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      showDragHandle: true,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Colors.white,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
     ),
   );
 }
