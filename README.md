@@ -64,7 +64,7 @@ Fonts: Fraunces (headings) and Nunito (text), both under the SIL Open Font Licen
   - Warden ×14: move the storm and raid. It can be played before rolling. The first player to play 3 takes the Grand Watch, worth +2 points, and keeps it until someone plays more.
   - Roadwrights ×2: build 2 free paths.
   - Bountiful Harvest ×2: take any 2 resources.
-  - Market Day ×2: name a resource, and every other player who has one gives you one.
+  - Market Day ×2: name a resource, and every other player gives you all of theirs.
   - Monument ×5: a secret +1 point.
 - Hamlets need two sides of space from any building. 6s and 8s are never placed next to each other.
 

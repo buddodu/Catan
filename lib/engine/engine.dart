@@ -429,9 +429,9 @@ class Engine {
         var got = 0;
         for (var i = 0; i < s.players.length; i++) {
           final other = s.players[i];
-          if (i == s.current || other.hand[r]! == 0) continue;
-          other.hand[r] = other.hand[r]! - 1;
-          got++;
+          if (i == s.current) continue;
+          got += other.hand[r]!;
+          other.hand[r] = 0;
         }
         p.hand[r] = p.hand[r]! + got;
       case Charter.monument:

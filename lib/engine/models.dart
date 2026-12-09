@@ -52,7 +52,7 @@ extension CharterInfo on Charter {
     Charter.warden => 'Move the storm and raid a neighbor. You may play it before rolling. Three wardens earn the Grand Watch.',
     Charter.roadwrights => 'Build two paths for free.',
     Charter.harvest => 'Take any two resources from the bank.',
-    Charter.marketDay => 'Name a resource. Every other player who has one gives you one.',
+    Charter.marketDay => 'Name a resource. Every other player gives you all of theirs.',
     Charter.monument => 'Worth 1 point. Stays secret until the game ends, and needs no playing.',
   };
 

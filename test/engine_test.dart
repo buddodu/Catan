@@ -255,14 +255,16 @@ void main() {
         expect(s.players[0].charters[Charter.harvest], 0);
       });
 
-      test('market day takes one of a resource from each other player', () {
+      test('market day takes every card of a resource from the other players', () {
         var s = withCards({Charter.marketDay: 1});
-        s.players[0].hand.addAll(bag());
-        s.players[1].hand.addAll(bag(grain: 3));
-        s.players[2].hand.addAll(bag());
+        s.players[0].hand.addAll(bag(grain: 1));
+        s.players[1].hand.addAll(bag(grain: 3, wool: 2));
+        s.players[2].hand.addAll(bag(grain: 2));
         s = Engine.apply(s, PlayCharter(0, Charter.marketDay, first: Resource.grain));
-        expect(s.players[0].hand[Resource.grain], 1);
-        expect(s.players[1].hand[Resource.grain], 2);
+        expect(s.players[0].hand[Resource.grain], 6);
+        expect(s.players[1].hand[Resource.grain], 0);
+        expect(s.players[1].hand[Resource.wool], 2);
+        expect(s.players[2].hand[Resource.grain], 0);
       });
 
       test('roadwrights build two paths for free', () {
