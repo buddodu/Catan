@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/actions.dart';
@@ -9,6 +10,7 @@ import '../engine/state.dart';
 import '../net/session.dart';
 import 'board_painter.dart';
 import 'charters_sheet.dart';
+import 'sfx.dart';
 import 'theme.dart';
 import 'trade_sheet.dart';
 import 'widgets.dart';
@@ -30,7 +32,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   BoardEffects _effects = const BoardEffects();
   GameState? _prev;
   BuildMode _mode = BuildMode.none;
-  int? _handoffShownFor;
+
+  /// The person whose hand is showing. In pass-and-play this follows the
+  /// current player, and stays on the last person while the computer moves.
+  late int _viewer;
   bool _handoffPending = false;
   bool _winShown = false;
 
@@ -41,7 +46,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     c.addListener(_onChange);
-    _handoffShownFor = c.state?.current;
+    final s = c.state;
+    _viewer = s != null && c.localSeats.contains(s.current) ? s.current : (c.localSeats.isEmpty ? 0 : c.localSeats.first);
     _prev = c.state;
   }
 
@@ -57,10 +63,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final s = c.state;
     if (s == null) return;
     _diffEffects(_prev, s);
+    _sound(_prev, s);
     _prev = s;
-    if (_passAndPlay && s.current != _handoffShownFor && s.phase != Phase.finished) {
-      _handoffPending = true;
-      _handoffShownFor = s.current;
+    if (c.localSeats.contains(s.current) && s.current != _viewer) {
+      if (_passAndPlay && s.phase != Phase.finished) _handoffPending = true;
+      _viewer = s.current;
       _mode = BuildMode.none;
     }
     if (s.phase == Phase.finished && !_winShown) {
@@ -68,6 +75,17 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showWinner(s));
     }
     setState(() {});
+  }
+
+  void _sound(GameState? before, GameState after) {
+    if (before == null || identical(before, after)) return;
+    final sound = Sfx.soundFor(before, after, mine: (p) => c.localSeats.contains(p) && !_passAndPlay);
+    if (sound == null) return;
+    Sfx.instance.play(sound);
+    final roll = after.lastRoll;
+    if (sound == Sound.dice && roll != null && roll.$1 + roll.$2 == 7) {
+      Sfx.instance.play(Sound.storm, delay: const Duration(milliseconds: 450));
+    }
   }
 
   void _diffEffects(GameState? before, GameState after) {
@@ -93,7 +111,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   /// The seat whose controls are shown on this device right now.
-  int get _seat => _passAndPlay ? c.state!.current : c.localSeats.first;
+  int get _seat => _passAndPlay ? _viewer : c.localSeats.first;
 
   bool get _myTurn => c.state!.current == _seat && c.localSeats.contains(_seat);
 
@@ -210,12 +228,20 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     );
   }
 
+  void _undo() {
+    HapticFeedback.selectionClick();
+    setState(() => _mode = BuildMode.none);
+    c.undo();
+  }
+
   Future<bool> _confirmLeave() async {
+    // Local games are saved after every move: leaving is always safe.
+    if (c is LocalGameController) return true;
     return await showDialog<bool>(
           context: context,
           builder: (_) => AlertDialog(
             title: const Text('Leave this game?'),
-            content: Text(_passAndPlay ? 'This game will be lost.' : 'You will be disconnected from the table.'),
+            content: const Text('You will be disconnected from the table.'),
             actions: [
               TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay')),
               FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Leave')),
@@ -260,6 +286,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                     state: s,
                     viewer: _seat,
                     offline: c.offlineSeats,
+                    bots: c.botSeats,
+                    onUndo: c.canUndo && _myTurn ? _undo : null,
                     onBack: () async {
                       if (await _confirmLeave() && context.mounted) Navigator.pop(context);
                     },
@@ -458,11 +486,20 @@ class _DiscardOverlayState extends State<_DiscardOverlay> {
 }
 
 class _PlayersBar extends StatelessWidget {
-  const _PlayersBar({required this.state, required this.viewer, required this.offline, required this.onBack});
+  const _PlayersBar({
+    required this.state,
+    required this.viewer,
+    required this.offline,
+    required this.onBack,
+    this.bots = const {},
+    this.onUndo,
+  });
   final GameState state;
   final int viewer;
   final Set<int> offline;
+  final Set<int> bots;
   final VoidCallback onBack;
+  final VoidCallback? onUndo;
 
   @override
   Widget build(BuildContext context) {
@@ -476,6 +513,7 @@ class _PlayersBar extends StatelessWidget {
             Expanded(
               child: Padding(padding: const EdgeInsets.only(left: 5), child: _chip(i)),
             ),
+          if (onUndo != null) ...[const SizedBox(width: 5), _GlassButton(icon: Icons.undo_rounded, onTap: onUndo!)],
         ],
       ),
     );
@@ -497,7 +535,22 @@ class _PlayersBar extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          PlayerDot(color: Palette.players[p.color], size: 22),
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              PlayerDot(color: Palette.players[p.color], size: 22),
+              if (bots.contains(i))
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: Container(
+                    padding: const EdgeInsets.all(1.5),
+                    decoration: const BoxDecoration(color: Palette.night, shape: BoxShape.circle),
+                    child: const Icon(Icons.smart_toy_rounded, size: 11, color: Palette.sand),
+                  ),
+                ),
+            ],
+          ),
           const SizedBox(width: 5),
           Expanded(
             child: Column(

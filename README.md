@@ -4,17 +4,25 @@ An original hex-island settlement and trading board game for iPhone, built with 
 2 to 4 players found hamlets, lay paths, raise keeps and trade their way to 10 points.
 
 <p align="center">
+  <img src="docs/screenshots/icon.png" width="120">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/home.png" width="200">
   <img src="docs/screenshots/game.png" width="200">
   <img src="docs/screenshots/trade.png" width="200">
   <img src="docs/screenshots/offers.png" width="200">
   <img src="docs/screenshots/charters.png" width="200">
   <img src="docs/screenshots/handoff.png" width="200">
+  <img src="docs/screenshots/table_setup.png" width="200">
+  <img src="docs/screenshots/vs_computer.png" width="200">
 </p>
 
 **Made for offline play, like on a plane:**
 
-- **Pass & play** on one phone: no network at all.
+- **Play on one phone:** pass & play between people, against computer opponents, or a mix. No network at all.
+  The game saves after every move, so you can close the app mid-flight and pick it up with **Continue game**.
+  Changed your mind? **Undo** takes back your own moves until you roll, draw or trade with someone.
 - **Nearby play** between iPhones over Apple MultipeerConnectivity, which uses Bluetooth and peer-to-peer Wi-Fi.
   It needs no internet or router. In airplane mode, switch Bluetooth and Wi-Fi back on (iOS allows this in flight).
 
@@ -58,8 +66,10 @@ Fonts: Fraunces (headings) and Nunito (text), both under the SIL Open Font Licen
 
 - **Setup:** each player founds two hamlets, each with a path, in snake order. Your second hamlet yields one card per touching tile.
 - **Turn:** roll, collect (hamlets 1, keeps 2), then build and trade freely, then end your turn.
-- **Storm (roll of 7):** anyone holding more than 9 cards loses half of them, taken from what they hold most. The roller then moves the storm, which blocks that tile, and raids a card from someone with a building there.
-- **Trading:** the harbor trades 4:1, or 3:1 once you own a keep. With players, trade any cards for any cards. Offer a deal to one player or to everyone, and anyone can counter. While someone else is taking their turn, you can offer them a deal. Several offers can be open at once, and they close when the turn ends. One side may be empty, which makes the offer a gift or a request.
+- **Storm (roll of 7):** anyone holding more than 9 cards chooses half of them (rounded down) to give up. The roller then moves the storm, which blocks that tile, and raids a card from someone with a building there.
+- **Bank:** 19 cards of each resource. When the bank can't pay everyone owed a resource, nobody gets it (a single claimant takes what's left).
+- **Harbors:** nine on the coast. The bank trades 4:1; a hamlet or keep on a 3:1 harbor trades any resource at 3:1, and on a 2:1 harbor trades that harbor's resource at 2:1.
+- **Trading with players:** With players, trade any cards for any cards. Offer a deal to one player or to everyone, and anyone can counter. While someone else is taking their turn, you can offer them a deal. Several offers can be open at once, and they close when the turn ends. One side may be empty, which makes the offer a gift or a request.
 - **Charters (development cards):** buy one for Wool + Grain + Ember from a shuffled deck of 25. They stay hidden, and you can play one per turn but not on the turn you bought it.
   - Warden ×14: move the storm and raid. It can be played before rolling. The first player to play 3 takes the Grand Watch, worth +2 points, and keeps it until someone plays more.
   - Roadwrights ×2: build 2 free paths.
@@ -79,11 +89,15 @@ lib/
     state.dart     Serializable GameState (JSON).
     actions.dart   Serializable player actions.
     engine.dart    Engine.apply(state, action) → new state, or a RuleViolation.
+    bot.dart       Computer opponent: picks a legal action from the state alone.
   net/
     transport.dart GameTransport interface, plus an in-memory LoopbackHub for tests.
     nearby_transport.dart  GameTransport over MultipeerConnectivity.
-    session.dart   GameControllers: Local (pass & play), Host, Guest.
+    session.dart   GameControllers: Local (pass & play, bots, undo), Host, Guest.
+    save_store.dart  Saves the local game after every move (atomic write).
   ui/              Board painter, game screen, trade sheet, lobby screens.
+    sfx.dart       Sound effects and haptics (sounds respect the silent switch).
+assets/sounds/     Sound effects, synthesized by tool/make_sounds.py.
 packages/
   hexhaven_nearby/ Local Flutter plugin: Swift MultipeerConnectivity bridge.
 ```
@@ -101,7 +115,9 @@ relay. The engine, the controllers and the UI stay unchanged.
 - [x] Pass & play with a hand-off screen between turns
 - [x] Nearby host/join over MultipeerConnectivity
 - [x] Charters (development cards)
-- [ ] Harbors on the coast
+- [x] Harbors, a limited bank, and choosing your own discards
+- [x] Computer opponents, save & resume, undo
 - [x] Painted art style, animated dice, piece pop-in, glowing tiles when they produce
-- [ ] App icon and sounds
+- [x] App icon (painted in code, see the `app icon` scene in screenshots/render_test.dart), sounds and haptics
+- [ ] First build on a real iPhone (needs a Mac with Xcode)
 - [ ] Online play

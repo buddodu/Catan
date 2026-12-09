@@ -5,8 +5,10 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../engine/actions.dart';
+import '../engine/bot.dart';
 import '../engine/engine.dart';
 import '../engine/state.dart';
+import 'save_store.dart';
 import 'transport.dart';
 
 /// What the UI talks to, whatever the mode of play.
@@ -25,39 +27,161 @@ abstract class GameController extends ChangeNotifier {
   /// Seats whose device dropped off (networked play only).
   Set<int> get offlineSeats => const {};
 
+  /// Seats the computer plays (local games only).
+  Set<int> get botSeats => const {};
+
   Future<void> submit(GameAction action);
+
+  /// Whether the last move on this device can be taken back.
+  bool get canUndo => false;
+  void undo() {}
 
   @override
   void dispose();
 }
 
-/// Pass-and-play: everybody shares one phone. No network at all.
+/// A game on one phone: pass-and-play between people, computer opponents,
+/// or both. No network at all. Saves after every move and supports undo.
 class LocalGameController extends GameController {
-  LocalGameController({required List<String> names, int? seed})
-    : _state = Engine.newGame(names: names, seed: seed ?? Random().nextInt(1 << 31));
+  LocalGameController({required List<String> names, int? seed, Set<int> bots = const {}, SaveStore? store})
+    : this.fromState(
+        Engine.newGame(names: names, seed: seed ?? Random().nextInt(1 << 31)),
+        bots: bots,
+        store: store,
+      );
 
   /// Resume from a saved or prepared state.
-  LocalGameController.fromState(GameState state) : _state = state;
+  LocalGameController.fromState(GameState state, {Set<int> bots = const {}, this.store, this.botDelay = const Duration(milliseconds: 650)})
+    : _state = state,
+      bots = Set.unmodifiable(bots) {
+    _save();
+    _scheduleBots();
+  }
+
+  final Set<int> bots;
+  final SaveStore? store;
+
+  @override
+  Set<int> get botSeats => bots;
+  final Duration botDelay;
 
   GameState _state;
   String? _error;
+  final List<GameState> _history = [];
+  final Set<int> _answeredOffers = {};
+  Timer? _botTimer;
+  int _botMovesThisTurn = 0;
+  bool _disposed = false;
 
   @override
   GameState get state => _state;
+
+  /// The people at the table. Computer seats are played by this controller.
   @override
-  Set<int> get localSeats => {for (var i = 0; i < _state.players.length; i++) i};
+  Set<int> get localSeats => {
+    for (var i = 0; i < _state.players.length; i++)
+      if (!bots.contains(i)) i,
+  };
   @override
   String? get error => _error;
 
   @override
-  Future<void> submit(GameAction action) async {
+  bool get canUndo => _history.isNotEmpty;
+
+  @override
+  void undo() {
+    if (_history.isEmpty) return;
+    _state = _history.removeLast();
+    _error = null;
+    _save();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> submit(GameAction action) async => _apply(action, byBot: false);
+
+  void _apply(GameAction action, {required bool byBot}) {
+    final before = _state;
     try {
       _state = Engine.apply(_state, action);
       _error = null;
     } on RuleViolation catch (e) {
-      _error = e.message;
+      if (!byBot) _error = e.message;
+      if (!byBot) notifyListeners();
+      return;
     }
+    // Undo covers your own deliberate moves only: never dice, card draws,
+    // raids, someone else's move, or anything across a turn change.
+    final undoable =
+        !byBot &&
+        before.current == _state.current &&
+        action is! RollDice &&
+        action is! MoveStorm &&
+        action is! BuyCharter &&
+        action is! PlayCharter &&
+        action is! DiscardCards &&
+        action is! AcceptTrade &&
+        action is! EndTurn;
+    if (undoable) {
+      _history.add(before);
+      if (_history.length > 30) _history.removeAt(0);
+    } else {
+      _history.clear();
+    }
+    if (_state.current != before.current) _botMovesThisTurn = 0;
+    _save();
     notifyListeners();
+    _scheduleBots();
+  }
+
+  void _save() {
+    final st = store;
+    if (st == null) return;
+    if (_state.phase == Phase.finished) {
+      st.clear();
+    } else {
+      st.save(SavedGame(state: _state, bots: bots, savedAt: DateTime.now()));
+    }
+  }
+
+  void _scheduleBots() {
+    if (bots.isEmpty || _disposed || _botTimer != null) return;
+    if (_nextBotMove() == null) return;
+    _botTimer = Timer(botDelay, () {
+      _botTimer = null;
+      if (_disposed) return;
+      final move = _nextBotMove();
+      if (move == null) return;
+      final (seat, action) = move;
+      if (action is AcceptTrade) _answeredOffers.add(action.offerId);
+      if (action is CancelTrade && action.player != _state.offers.firstWhere((o) => o.id == action.offerId).from) {
+        _answeredOffers.add(action.offerId);
+      }
+      if (seat == _state.current) _botMovesThisTurn++;
+      _apply(action, byBot: true);
+      _scheduleBots();
+    });
+  }
+
+  (int, GameAction)? _nextBotMove() {
+    final s = _state;
+    if (s.phase == Phase.finished) return null;
+    // Discards and answers to offers can come from any bot; turns only from the current one.
+    final order = [s.current, ...bots.where((b) => b != s.current)];
+    for (final b in order) {
+      if (!bots.contains(b)) continue;
+      if (b == s.current && _botMovesThisTurn > 40 && s.phase == Phase.main) return (b, EndTurn(b));
+      final a = Bot.decide(s, b, answeredOffers: _answeredOffers);
+      if (a != null && Engine.check(s, a) == null) return (b, a);
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _botTimer?.cancel();
+    super.dispose();
   }
 }
 

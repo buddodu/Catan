@@ -16,6 +16,12 @@ import 'package:hexhaven/engine/engine.dart';
 import 'package:hexhaven/engine/models.dart';
 import 'package:hexhaven/engine/state.dart';
 import 'package:hexhaven/net/session.dart';
+
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:hexhaven/ui/art/pieces.dart';
+import 'package:hexhaven/ui/art/terrain_art.dart';
 import 'package:hexhaven/ui/game_screen.dart';
 import 'package:hexhaven/ui/home_screen.dart';
 import 'package:hexhaven/ui/theme.dart';
@@ -83,6 +89,36 @@ void main() {
     await tester.tap(find.text('Path'));
     await tester.pump(const Duration(milliseconds: 300));
     await shoot(tester, '4_build_path');
+  });
+
+  testWidgets('table setup', (tester) async {
+    phone(tester);
+    await tester.pumpWidget(_app(const HomeScreen(animate: false)));
+    await tester.pump();
+    await tester.tap(find.text('Play on this phone'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await shoot(tester, '11_table_setup');
+  });
+
+  testWidgets('versus computer', (tester) async {
+    phone(tester);
+    var s = playBots(Engine.newGame(names: ['Ada', 'Bo', 'Cy', 'Dee'], seed: 8), stopWhen: (s) => s.turn >= 42 && s.phase == Phase.main);
+    final me = s.current;
+    s = s.copy()..players[me].hand.addAll(bag(timber: 4, stone: 2, wool: 1, grain: 2, ember: 3));
+    final c = LocalGameController.fromState(
+      s,
+      bots: {
+        for (var i = 0; i < 4; i++)
+          if (i != me) i,
+      },
+    );
+    await tester.pumpWidget(_app(GameScreen(controller: c)));
+    await c.submit(BankTrade(me, Resource.timber, Resource.wool));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shoot(tester, '12_vs_computer');
+    c.dispose();
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('trade', (tester) async {
@@ -166,4 +202,77 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await shoot(tester, '8_rules');
   });
+
+  testWidgets('app icon', (tester) async {
+    tester.view.physicalSize = const Size(1024, 1024);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const RepaintBoundary(
+        child: CustomPaint(size: Size(1024, 1024), painter: _IconPainter()),
+      ),
+    );
+    await expectLater(find.byType(RepaintBoundary).first, matchesGoldenFile('out/icon.png'));
+  });
+}
+
+/// The app icon: three tiles meeting at a corner, crowned by a keep.
+class _IconPainter extends CustomPainter {
+  const _IconPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          Offset(w * 0.5, w * 0.42),
+          w * 0.75,
+          [Palette.sea, Palette.seaDeep, const Color(0xFF06212C)],
+          [0, 0.6, 1],
+        ),
+    );
+    // Gentle swell lines in the sea.
+    final swell = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.006
+      ..color = const Color(0x22FFFFFF);
+    for (var i = 0; i < 6; i++) {
+      final y = w * (0.08 + i * 0.17);
+      final path = Path()..moveTo(0, y);
+      for (var x = 0.0; x <= w; x += w / 24) {
+        path.lineTo(x, y + math.sin(x / w * math.pi * 6 + i) * w * 0.01);
+      }
+      canvas.drawPath(path, swell);
+    }
+    final h = w * 0.245;
+    final v = Offset(w * 0.5, w * 0.5 + h * 0.25);
+    final tiles = [
+      (Terrain.fields, v + Offset(0, -h)),
+      (Terrain.forest, v + Offset(h * math.cos(math.pi / 6), h * 0.5)),
+      (Terrain.pasture, v + Offset(-h * math.cos(math.pi / 6), h * 0.5)),
+    ];
+    // A sandy shore under the cluster.
+    for (final (_, c) in tiles) {
+      canvas.drawCircle(
+        c + Offset(0, h * 0.06),
+        h * 0.98,
+        Paint()
+          ..color = const Color(0x40000000)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 24),
+      );
+    }
+    for (final (i, (t, c)) in tiles.indexed) {
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      TerrainArt.paintTile(canvas, t, h * 0.96, 11 + i);
+      canvas.restore();
+    }
+    Pieces.keep(canvas, v + Offset(0, -h * 0.05), h, Palette.players[0], scale: 1.5);
+  }
+
+  @override
+  bool shouldRepaint(_IconPainter old) => false;
 }

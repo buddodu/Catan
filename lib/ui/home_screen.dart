@@ -4,18 +4,23 @@ import 'package:material_ui/material_ui.dart';
 
 import '../engine/board.dart';
 import '../engine/models.dart';
+import '../net/save_store.dart';
 import '../net/session.dart';
 import 'art/paint_utils.dart';
 import 'board_painter.dart';
 import 'charters_sheet.dart';
 import 'game_screen.dart';
 import 'nearby_screens.dart';
+import 'sfx.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.animate = true});
+  const HomeScreen({super.key, this.animate = true, this.store});
   final bool animate;
+
+  /// Where local games are saved. Defaults to the app's own storage.
+  final SaveStore? store;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -24,11 +29,20 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
   late final AnimationController _drift = AnimationController(vsync: this, duration: const Duration(seconds: 30));
   final Board _island = Board.generate(20261209);
+  SavedGame? _saved;
+
+  SaveStore get _store => widget.store ?? SaveStore.instance;
 
   @override
   void initState() {
     super.initState();
     if (widget.animate) _drift.repeat(reverse: true);
+    _refreshSave();
+  }
+
+  Future<void> _refreshSave() async {
+    final saved = await _store.load();
+    if (mounted) setState(() => _saved = saved?.state.winner == null ? saved : null);
   }
 
   @override
@@ -103,10 +117,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     ),
                   ),
                   const Spacer(),
+                  if (_saved != null)
+                    _MenuCard(
+                      icon: Icons.play_arrow_rounded,
+                      title: 'Continue game',
+                      subtitle: _savedSummary(_saved!),
+                      accent: Palette.players[2],
+                      onTap: () => _resume(context),
+                    ),
                   _MenuCard(
                     icon: Icons.groups_rounded,
-                    title: 'Pass & play',
-                    subtitle: '2 to 4 players on this phone',
+                    title: 'Play on this phone',
+                    subtitle: 'Pass & play, or take on the computer',
                     accent: Palette.players[0],
                     onTap: () => _startLocal(context),
                   ),
@@ -151,17 +173,61 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               ),
             ),
           ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: Sfx.instance.enabled,
+                builder: (_, on, _) => IconButton(
+                  tooltip: on ? 'Sound on' : 'Sound off',
+                  onPressed: () => Sfx.instance.setEnabled(!on),
+                  icon: Icon(on ? Icons.volume_up_rounded : Icons.volume_off_rounded, color: Palette.sand.withValues(alpha: 0.85)),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Future<void> _startLocal(BuildContext context) async {
-    final names = await showDialog<List<String>>(context: context, builder: (_) => const _PlayerSetupDialog());
-    if (names == null || !context.mounted) return;
-    final controller = LocalGameController(names: names);
+  String _savedSummary(SavedGame g) {
+    final names = [
+      for (var i = 0; i < g.state.players.length; i++) g.bots.contains(i) ? '${g.state.players[i].name} (CPU)' : g.state.players[i].name,
+    ];
+    return '${names.join(', ')} · turn ${g.state.turn + 1}';
+  }
+
+  Future<void> _play(BuildContext context, LocalGameController controller) async {
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GameScreen(controller: controller)));
     controller.dispose();
+    await _refreshSave();
+  }
+
+  Future<void> _startLocal(BuildContext context) async {
+    final setup = await showDialog<TableSetup>(context: context, builder: (_) => const _PlayerSetupDialog());
+    if (setup == null || !context.mounted) return;
+    if (_saved != null) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Start a new game?'),
+          content: const Text('Your saved game will be replaced.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Start new')),
+          ],
+        ),
+      );
+      if (replace != true || !context.mounted) return;
+    }
+    await _play(context, LocalGameController(names: setup.names, bots: setup.bots, store: _store));
+  }
+
+  Future<void> _resume(BuildContext context) async {
+    final saved = _saved;
+    if (saved == null) return;
+    await _play(context, LocalGameController.fromState(saved.state, bots: saved.bots, store: _store));
   }
 }
 
@@ -248,6 +314,13 @@ class _MenuCard extends StatelessWidget {
   }
 }
 
+/// Who sits at a local table: names, and which seats the computer plays.
+class TableSetup {
+  const TableSetup(this.names, this.bots);
+  final List<String> names;
+  final Set<int> bots;
+}
+
 class _PlayerSetupDialog extends StatefulWidget {
   const _PlayerSetupDialog();
 
@@ -257,6 +330,9 @@ class _PlayerSetupDialog extends StatefulWidget {
 
 class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
   final _names = [for (var i = 0; i < 3; i++) TextEditingController(text: Palette.playerNames[i])];
+  final _cpu = <bool>[false, true, true];
+
+  bool get _anyHuman => _cpu.contains(false);
 
   @override
   void dispose() {
@@ -283,17 +359,43 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
                   Expanded(
                     child: TextField(controller: _names[i], textCapitalization: TextCapitalization.words),
                   ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: _cpu[i] ? 'Computer plays this seat' : 'A person plays this seat',
+                    child: ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      labelPadding: const EdgeInsets.only(left: 2, right: 4),
+                      label: Text(_cpu[i] ? 'CPU' : 'You'),
+                      avatar: Icon(_cpu[i] ? Icons.smart_toy_rounded : Icons.person_rounded, size: 16),
+                      showCheckmark: false,
+                      selected: _cpu[i],
+                      onSelected: (v) => setState(() => _cpu[i] = v),
+                    ),
+                  ),
                   if (_names.length > 2)
                     IconButton(
-                      onPressed: () => setState(() => _names.removeAt(i).dispose()),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() {
+                        _names.removeAt(i).dispose();
+                        _cpu.removeAt(i);
+                      }),
                       icon: Icon(Icons.remove_circle_outline_rounded, color: Palette.ink.withValues(alpha: 0.4)),
                     ),
                 ],
               ),
             ),
+          if (!_anyHuman)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text('At least one seat needs a person.', style: TextStyle(color: Palette.ink.withValues(alpha: 0.6))),
+            ),
           if (_names.length < 4)
             TextButton.icon(
-              onPressed: () => setState(() => _names.add(TextEditingController(text: Palette.playerNames[_names.length]))),
+              onPressed: () => setState(() {
+                _names.add(TextEditingController(text: Palette.playerNames[_names.length]));
+                _cpu.add(true);
+              }),
               icon: const Icon(Icons.add_rounded),
               label: const Text('Add player'),
             ),
@@ -302,9 +404,21 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
-          onPressed: () => Navigator.pop(context, [
-            for (var i = 0; i < _names.length; i++) _names[i].text.trim().isEmpty ? Palette.playerNames[i] : _names[i].text.trim(),
-          ]),
+          onPressed: _anyHuman
+              ? () => Navigator.pop(
+                  context,
+                  TableSetup(
+                    [
+                      for (var i = 0; i < _names.length; i++)
+                        _names[i].text.trim().isEmpty ? Palette.playerNames[i] : _names[i].text.trim(),
+                    ],
+                    {
+                      for (var i = 0; i < _cpu.length; i++)
+                        if (_cpu[i]) i,
+                    },
+                  ),
+                )
+              : null,
           child: const Text('Set sail'),
         ),
       ],

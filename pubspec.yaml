@@ -37,6 +37,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   hexhaven_nearby:
     path: packages/hexhaven_nearby
+  path_provider: ^2.1.6
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -76,6 +78,8 @@ flutter:
           weight: 800
 
   # To add assets to your application, add an assets section, like this:
+  assets:
+    - assets/sounds/
   # assets:
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg

@@ -379,7 +379,10 @@ void main() {
         if (contested == null) continue;
         // Drain the bank of that resource down to 1 card, then roll.
         final drained = t.copy();
-        final outside = [for (var p = 0; p < 3; p++) if (!owners[contested]!.contains(p)) p];
+        final outside = [
+          for (var p = 0; p < 3; p++)
+            if (!owners[contested]!.contains(p)) p,
+        ];
         final holder = outside.isEmpty ? owners[contested]!.first : outside.first;
         drained.players[holder].hand[contested] = drained.players[holder].hand[contested]! + Engine.bank(drained)[contested]! - 1;
         final before = [for (final p in drained.players) p.hand[contested]!];
