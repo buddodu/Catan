@@ -27,15 +27,24 @@ class Building {
   factory Building.fromJson(Map<String, dynamic> j) => Building(j['o'] as int, isKeep: j['k'] as bool);
 }
 
+/// An open proposal between two players: [from] hands over [give] and
+/// receives [want]. [to] is one player, or null for anyone at the table.
 class TradeOffer {
-  TradeOffer({required this.from, required this.give, required this.want});
+  TradeOffer({required this.id, required this.from, this.to, required this.give, required this.want});
+  final int id;
   final int from;
+  final int? to;
   final ResourceBag give;
   final ResourceBag want;
 
-  Map<String, dynamic> toJson() => {'from': from, 'give': bagToJson(give), 'want': bagToJson(want)};
+  /// Whether [player] is someone this offer is addressed to.
+  bool isFor(int player) => player != from && (to == null || to == player);
+
+  Map<String, dynamic> toJson() => {'id': id, 'from': from, 'to': to, 'give': bagToJson(give), 'want': bagToJson(want)};
   factory TradeOffer.fromJson(Map<String, dynamic> j) => TradeOffer(
+    id: j['id'] as int,
     from: j['from'] as int,
+    to: j['to'] as int?,
     give: bagFromJson((j['give'] as Map).cast<String, dynamic>()),
     want: bagFromJson((j['want'] as Map).cast<String, dynamic>()),
   );
@@ -61,12 +70,14 @@ class GameState {
     this.lastRoll,
     this.longestPathHolder,
     this.winner,
-    this.offer,
+    List<TradeOffer>? offers,
+    this.nextOfferId = 1,
     this.turn = 1,
     this.version = 0,
     List<String>? log,
   }) : buildings = buildings ?? {},
        paths = paths ?? {},
+       offers = offers ?? [],
        log = log ?? [];
 
   final Board board;
@@ -91,7 +102,10 @@ class GameState {
   (int, int)? lastRoll;
   int? longestPathHolder;
   int? winner;
-  TradeOffer? offer;
+
+  /// Open trade proposals. Every trade involves the player whose turn it is.
+  final List<TradeOffer> offers;
+  int nextOfferId;
   int turn;
 
   /// Incremented on every applied action. Used to order network updates.
@@ -114,7 +128,8 @@ class GameState {
     lastRoll: lastRoll,
     longestPathHolder: longestPathHolder,
     winner: winner,
-    offer: offer,
+    offers: List.of(offers),
+    nextOfferId: nextOfferId,
     turn: turn,
     version: version,
     log: List.of(log),
@@ -134,7 +149,8 @@ class GameState {
     'roll': lastRoll == null ? null : [lastRoll!.$1, lastRoll!.$2],
     'longest': longestPathHolder,
     'winner': winner,
-    'offer': offer?.toJson(),
+    'offers': [for (final o in offers) o.toJson()],
+    'nextOffer': nextOfferId,
     'turn': turn,
     'version': version,
     'log': log,
@@ -159,7 +175,8 @@ class GameState {
       lastRoll: roll == null ? null : (roll[0] as int, roll[1] as int),
       longestPathHolder: j['longest'] as int?,
       winner: j['winner'] as int?,
-      offer: j['offer'] == null ? null : TradeOffer.fromJson((j['offer'] as Map).cast<String, dynamic>()),
+      offers: [for (final o in j['offers'] as List) TradeOffer.fromJson((o as Map).cast<String, dynamic>())],
+      nextOfferId: j['nextOffer'] as int,
       turn: j['turn'] as int,
       version: j['version'] as int,
       log: (j['log'] as List).cast<String>(),

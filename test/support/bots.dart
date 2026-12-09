@@ -15,9 +15,9 @@ GameState playSetup(GameState s) {
 }
 
 int _yield(GameState s, int v) => s.board.vertices[v].tiles.fold(0, (sum, t) {
-      final n = s.board.tiles[t].token;
-      return n == null ? sum : sum + 6 - (7 - n).abs();
-    });
+  final n = s.board.tiles[t].token;
+  return n == null ? sum : sum + 6 - (7 - n).abs();
+});
 
 /// Simple deterministic bot: builds whatever it can, trades with the harbor, else ends.
 GameState playBots(GameState s, {int maxSteps = 4000, bool Function(GameState)? stopWhen}) {
@@ -29,8 +29,10 @@ GameState playBots(GameState s, {int maxSteps = 4000, bool Function(GameState)? 
     } else if (s.phase == Phase.roll) {
       s = Engine.apply(s, RollDice(p));
     } else if (s.phase == Phase.storm) {
-      final tile = s.board.tiles.firstWhere((t) => t.id != s.stormTile && Engine.stormVictims(s, t.id, p).isNotEmpty,
-          orElse: () => s.board.tiles.firstWhere((t) => t.id != s.stormTile));
+      final tile = s.board.tiles.firstWhere(
+        (t) => t.id != s.stormTile && Engine.stormVictims(s, t.id, p).isNotEmpty,
+        orElse: () => s.board.tiles.firstWhere((t) => t.id != s.stormTile),
+      );
       final v = Engine.stormVictims(s, tile.id, p);
       s = Engine.apply(s, MoveStorm(p, tile.id, v.isEmpty ? null : v.first));
     } else {

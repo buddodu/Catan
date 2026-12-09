@@ -106,22 +106,73 @@ void main() {
       expect(Engine.check(s, PlacePath(0, orphan.id)), 'A path must connect to your network');
     });
 
-    test('player trades swap cards', () {
-      var s = playSetup(Engine.newGame(names: ['A', 'B'], seed: 11));
+    GameState mainPhase(int seed, List<String> names) {
+      var s = playSetup(Engine.newGame(names: names, seed: seed));
       s = Engine.apply(s, RollDice(0));
       if (s.phase == Phase.storm) {
         final tile = s.board.tiles.firstWhere((t) => t.id != s.stormTile).id;
         final victims = Engine.stormVictims(s, tile, 0);
         s = Engine.apply(s, MoveStorm(0, tile, victims.isEmpty ? null : victims.first));
       }
-      s.players[0].hand.addAll(bag(timber: 2));
-      s.players[1].hand.addAll(bag(ember: 1));
-      s = Engine.apply(s, OfferTrade(0, bag(timber: 2), bag(ember: 1)));
-      expect(Engine.check(s, AcceptTrade(0)), 'You cannot accept your own offer');
-      s = Engine.apply(s, AcceptTrade(1));
-      expect(s.players[0].hand[Resource.ember], 1);
-      expect(s.players[1].hand[Resource.timber], 2);
-      expect(s.offer, isNull);
+      return s;
+    }
+
+    test('player trades swap any number of cards for any number', () {
+      var s = mainPhase(11, ['A', 'B', 'C']);
+      s.players[0].hand.addAll(bag(timber: 3, stone: 2, wool: 0, grain: 0, ember: 0));
+      s.players[1].hand.addAll(bag(timber: 0, stone: 0, wool: 1, grain: 0, ember: 4));
+      s = Engine.apply(s, OfferTrade(0, bag(timber: 3, stone: 2), bag(ember: 4, wool: 1)));
+      final id = s.offers.single.id;
+      expect(s.offers.single.to, isNull);
+      expect(Engine.check(s, AcceptTrade(0, id)), 'You cannot accept your own offer');
+      expect(Engine.check(s, AcceptTrade(2, id)), 'You do not have what they want');
+      s = Engine.apply(s, AcceptTrade(1, id));
+      expect(s.players[0].hand, bag(wool: 1, ember: 4));
+      expect(s.players[1].hand, bag(timber: 3, stone: 2));
+      expect(s.offers, isEmpty);
+    });
+
+    test('offers can target one player, and one side may be empty', () {
+      var s = mainPhase(11, ['A', 'B', 'C']);
+      s.players[0].hand.addAll(bag(grain: 2));
+      s = Engine.apply(s, OfferTrade(0, bag(grain: 2), bag(), to: 2));
+      final id = s.offers.single.id;
+      expect(Engine.check(s, AcceptTrade(1, id)), 'That offer is not for you');
+      s = Engine.apply(s, AcceptTrade(2, id));
+      expect(s.players[0].hand[Resource.grain], 0);
+      expect(s.players[2].hand[Resource.grain]! >= 2, isTrue);
+    });
+
+    test('other players can counter-offer the active player', () {
+      var s = mainPhase(11, ['A', 'B', 'C']);
+      s.players[0].hand.addAll(bag(timber: 1, stone: 0, wool: 0, grain: 0, ember: 0));
+      s.players[2].hand.addAll(bag(timber: 0, stone: 3, wool: 0, grain: 0, ember: 0));
+      s = Engine.apply(s, OfferTrade(0, bag(timber: 1), bag(stone: 1)));
+      // C counters directly to A, asking for more; the target is forced to A.
+      s = Engine.apply(s, OfferTrade(2, bag(stone: 3), bag(timber: 1), to: 1));
+      final counter = s.offers.last;
+      expect((counter.from, counter.to), (2, 0));
+      expect(Engine.check(s, AcceptTrade(1, counter.id)), 'That offer is not for you');
+      s = Engine.apply(s, AcceptTrade(0, counter.id));
+      expect(s.players[0].hand[Resource.stone], 3);
+      // A's own offer is still open but no longer coverable.
+      expect(Engine.canAccept(s, s.offers.single, 1), isFalse);
+    });
+
+    test('offers are validated, can be declined, and close at end of turn', () {
+      var s = mainPhase(11, ['A', 'B']);
+      s.players[0].hand.addAll(bag(timber: 1, stone: 0, wool: 0, grain: 0, ember: 0));
+      expect(Engine.check(s, OfferTrade(0, bag(), bag())), 'Add some cards to the trade');
+      expect(Engine.check(s, OfferTrade(0, bag(timber: 2), bag(ember: 1))), 'You do not have those cards');
+      expect(Engine.check(s, OfferTrade(0, bag(timber: 1), bag(timber: 1))), 'Do not give and ask for the same resource');
+      expect(Engine.check(s, OfferTrade(0, bag(timber: 1), bag(ember: 1), to: 0)), 'Pick another player to trade with');
+      s = Engine.apply(s, OfferTrade(0, bag(timber: 1), bag(ember: 1), to: 1));
+      s = Engine.apply(s, CancelTrade(1, s.offers.single.id));
+      expect(s.offers, isEmpty);
+      s = Engine.apply(s, OfferTrade(0, bag(timber: 1), bag(ember: 1)));
+      s = Engine.apply(s, EndTurn(0));
+      expect(s.offers, isEmpty);
+      expect(Engine.check(s, OfferTrade(1, bag(), bag(ember: 1))), 'Trades happen after the roll');
     });
 
     test('storm discards hoards above the limit', () {
@@ -181,13 +232,16 @@ void main() {
         MoveStorm(1, 5, null),
         BankTrade(0, Resource.wool, Resource.ember),
         OfferTrade(0, bag(timber: 1), bag(grain: 2)),
-        AcceptTrade(1),
-        CancelTrade(0),
+        OfferTrade(2, bag(timber: 3, wool: 1), bag(), to: 1),
+        AcceptTrade(1, 7),
+        CancelTrade(0, 3),
         EndTurn(3),
       ];
       for (final a in actions) {
-        expect(jsonEncode(GameAction.fromJson(jsonDecode(jsonEncode(a.toJson())) as Map<String, dynamic>).toJson()),
-            jsonEncode(a.toJson()));
+        expect(
+          jsonEncode(GameAction.fromJson(jsonDecode(jsonEncode(a.toJson())) as Map<String, dynamic>).toJson()),
+          jsonEncode(a.toJson()),
+        );
       }
     });
 
@@ -200,8 +254,10 @@ void main() {
           if (s.phase == Phase.roll) {
             s = Engine.apply(s, RollDice(p));
           } else if (s.phase == Phase.storm) {
-            final tile = s.board.tiles.firstWhere((t) => t.id != s.stormTile && Engine.stormVictims(s, t.id, p).isNotEmpty,
-                orElse: () => s.board.tiles.firstWhere((t) => t.id != s.stormTile));
+            final tile = s.board.tiles.firstWhere(
+              (t) => t.id != s.stormTile && Engine.stormVictims(s, t.id, p).isNotEmpty,
+              orElse: () => s.board.tiles.firstWhere((t) => t.id != s.stormTile),
+            );
             final v = Engine.stormVictims(s, tile.id, p);
             s = Engine.apply(s, MoveStorm(p, tile.id, v.isEmpty ? null : v.first));
           } else {

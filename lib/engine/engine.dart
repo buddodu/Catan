@@ -38,6 +38,10 @@ class Engine {
     switch (a) {
       case AcceptTrade():
         _accept(n, a);
+      case OfferTrade():
+        _offer(n, a);
+      case CancelTrade():
+        _cancel(n, a);
       case _:
         if (a.player != n.current) throw RuleViolation('Not your turn');
         switch (a) {
@@ -53,15 +57,10 @@ class Engine {
             _storm(n, a.tile, a.victim);
           case BankTrade():
             _bank(n, a.give, a.get);
-          case OfferTrade():
-            _offer(n, a.give, a.want);
-          case CancelTrade():
-            if (n.offer == null) throw RuleViolation('No open offer');
-            n.offer = null;
           case EndTurn():
             _endTurn(n);
-          case AcceptTrade():
-            break; // handled above
+          case AcceptTrade() || OfferTrade() || CancelTrade():
+            break; // handled above: other players may act on trades
         }
     }
     _checkVictory(n);
@@ -372,35 +371,80 @@ class Engine {
     s.log.add('${s.currentPlayer.name} traded $rate ${give.label} for 1 ${get.label}.');
   }
 
-  static void _offer(GameState s, ResourceBag give, ResourceBag want) {
-    _requireMain(s);
-    if (bagTotal(give) == 0 || bagTotal(want) == 0) throw RuleViolation('A trade needs both sides');
-    if (!bagCovers(s.currentPlayer.hand, give)) throw RuleViolation('You do not have those cards');
-    s.offer = TradeOffer(from: s.current, give: Map.of(give), want: Map.of(want));
-    s.log.add('${s.currentPlayer.name} offered a trade.');
+  /// Most open offers kept at once; the oldest drops off past this.
+  static const maxOpenOffers = 12;
+
+  static void _offer(GameState s, OfferTrade a) {
+    if (s.phase != Phase.main) throw RuleViolation('Trades happen after the roll');
+    final maker = a.player;
+    if (maker < 0 || maker >= s.players.length) throw RuleViolation('Unknown player');
+    int? to = a.to;
+    if (maker != s.current) {
+      // Everyone else trades with the player whose turn it is.
+      to = s.current;
+    } else if (to != null && (to < 0 || to >= s.players.length || to == maker)) {
+      throw RuleViolation('Pick another player to trade with');
+    }
+    for (final r in Resource.values) {
+      if ((a.give[r] ?? 0) < 0 || (a.want[r] ?? 0) < 0) throw RuleViolation('Card counts cannot be negative');
+      if ((a.give[r] ?? 0) > 0 && (a.want[r] ?? 0) > 0) throw RuleViolation('Do not give and ask for the same resource');
+    }
+    if (bagTotal(a.give) + bagTotal(a.want) == 0) throw RuleViolation('Add some cards to the trade');
+    if (!bagCovers(s.players[maker].hand, a.give)) throw RuleViolation('You do not have those cards');
+    s.offers.add(
+      TradeOffer(
+        id: s.nextOfferId++,
+        from: maker,
+        to: to,
+        give: {for (final r in Resource.values) r: a.give[r] ?? 0},
+        want: {for (final r in Resource.values) r: a.want[r] ?? 0},
+      ),
+    );
+    if (s.offers.length > maxOpenOffers) s.offers.removeAt(0);
+    final target = to == null ? 'everyone' : s.players[to].name;
+    s.log.add('${s.players[maker].name} offered a trade to $target.');
   }
 
+  static TradeOffer _find(GameState s, int id) =>
+      s.offers.firstWhere((o) => o.id == id, orElse: () => throw RuleViolation('That offer is no longer open'));
+
+  /// Whether [player] could accept [o] right now.
+  static bool canAccept(GameState s, TradeOffer o, int player) =>
+      o.isFor(player) && bagCovers(s.players[player].hand, o.want) && bagCovers(s.players[o.from].hand, o.give);
+
   static void _accept(GameState s, AcceptTrade a) {
-    final o = s.offer;
-    if (o == null) throw RuleViolation('No open offer');
+    if (s.phase != Phase.main) throw RuleViolation('Trades happen after the roll');
+    final o = _find(s, a.offerId);
     if (a.player == o.from) throw RuleViolation('You cannot accept your own offer');
-    if (a.player < 0 || a.player >= s.players.length) throw RuleViolation('Unknown player');
+    if (!o.isFor(a.player)) throw RuleViolation('That offer is not for you');
     final taker = s.players[a.player].hand, maker = s.players[o.from].hand;
     if (!bagCovers(taker, o.want)) throw RuleViolation('You do not have what they want');
-    if (!bagCovers(maker, o.give)) throw RuleViolation('The offer is no longer valid');
+    if (!bagCovers(maker, o.give)) throw RuleViolation('They no longer have those cards');
     for (final r in Resource.values) {
       maker[r] = maker[r]! - o.give[r]! + o.want[r]!;
       taker[r] = taker[r]! + o.give[r]! - o.want[r]!;
     }
-    s.offer = null;
+    s.offers.remove(o);
     s.log.add('${s.players[a.player].name} traded with ${s.players[o.from].name}.');
+  }
+
+  static void _cancel(GameState s, CancelTrade a) {
+    final o = _find(s, a.offerId);
+    if (a.player == o.from) {
+      s.offers.remove(o);
+    } else if (o.to == a.player) {
+      s.offers.remove(o);
+      s.log.add('${s.players[a.player].name} declined ${s.players[o.from].name}\'s offer.');
+    } else {
+      throw RuleViolation('Only its maker can withdraw that offer');
+    }
   }
 
   // ------------------------------------------------------------------- turn
 
   static void _endTurn(GameState s) {
     _requireMain(s);
-    s.offer = null;
+    s.offers.clear();
     s.current = (s.current + 1) % s.players.length;
     s.phase = Phase.roll;
     s.turn++;

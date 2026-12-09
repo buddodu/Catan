@@ -7,6 +7,7 @@ An original hex-island settlement and trading board game for iPhone, built with 
   <img src="docs/screenshots/home.png" width="200">
   <img src="docs/screenshots/game.png" width="200">
   <img src="docs/screenshots/trade.png" width="200">
+  <img src="docs/screenshots/offers.png" width="200">
   <img src="docs/screenshots/handoff.png" width="200">
 </p>
 
@@ -57,7 +58,7 @@ Fonts: Fraunces (headings) and Nunito (text), both under the SIL Open Font Licen
 - **Setup:** each player founds two hamlets, each with a path, in snake order. Your second hamlet yields one card per touching tile.
 - **Turn:** roll, collect (hamlets 1, keeps 2), then build and trade freely, then end your turn.
 - **Storm (roll of 7):** anyone holding more than 9 cards loses half of them, taken from what they hold most. The roller then moves the storm, which blocks that tile, and raids a card from someone with a building there.
-- **Trading:** the harbor trades 4:1, or 3:1 once you own a keep. You can also make open offers to other players.
+- **Trading:** the harbor trades 4:1, or 3:1 once you own a keep. With players, trade any cards for any cards. Offer a deal to one player or to everyone, and anyone can counter. While someone else is taking their turn, you can offer them a deal. Several offers can be open at once, and they close when the turn ends. One side may be empty, which makes the offer a gift or a request.
 - Hamlets need two sides of space from any building. 6s and 8s are never placed next to each other.
 
 ## Architecture

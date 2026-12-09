@@ -98,6 +98,14 @@ class HostGameController extends GameController {
   @override
   Set<int> get offlineSeats => _offline;
 
+  /// Test hook: replace the authoritative state and broadcast it.
+  @visibleForTesting
+  void debugReplaceState(GameState s) {
+    _state = s;
+    _broadcastState();
+    notifyListeners();
+  }
+
   bool get canStart => _state == null && _peers.isNotEmpty && _peers.length <= 3;
 
   void start({int? seed}) {

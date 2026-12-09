@@ -95,7 +95,24 @@ void main() {
     await tester.tap(find.text('Trade'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
+    // Give 3 timber + 1 wool, ask for 2 ember, to Cy.
+    final plus = find.byIcon(Icons.add_rounded);
+    for (final (i, n) in [(0, 3), (4, 1), (9, 2)]) {
+      for (var k = 0; k < n; k++) {
+        await tester.tap(plus.at(i));
+        await tester.pump();
+      }
+    }
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Cy'));
+    await tester.pump(const Duration(milliseconds: 300));
     await shoot(tester, '5_trade');
+    await tester.tap(find.text('Offer to Cy'));
+    await tester.pump(const Duration(seconds: 1));
+    final st = c.state;
+    await c.submit(OfferTrade((st.current + 1) % 3, bag(), bag(grain: 1)));
+    await c.submit(OfferTrade(st.current, bag(stone: 1), bag(), to: (st.current + 2) % 3));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shoot(tester, '5b_offers');
   });
 
   testWidgets('handoff', (tester) async {

@@ -374,7 +374,7 @@ class RulesSheet extends StatelessWidget {
           ),
           h('Trading'),
           p(
-            'The harbor trades ${Rules.bankRate} of one resource for 1 of another, or ${Rules.keepBankRate} for 1 once you own a keep. You can also offer a trade to everyone, and anyone who has the cards can accept.',
+            'The harbor trades ${Rules.bankRate} of one resource for 1 of another, or ${Rules.keepBankRate} for 1 once you own a keep. With other players you can trade any cards for any cards. On your turn, offer a deal to one player or to everyone. While someone else is taking their turn, you can offer them a deal or counter theirs.',
           ),
           const SizedBox(height: 12),
           Wrap(

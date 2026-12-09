@@ -556,7 +556,7 @@ class _ControlPanel extends StatelessWidget {
                   ),
                 ],
               ),
-              if (s.offer != null) _OfferBanner(state: s, controller: controller),
+              if (s.offers.isNotEmpty) _OffersPanel(state: s, controller: controller),
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -581,6 +581,15 @@ class _ControlPanel extends StatelessWidget {
   }
 
   Widget _actions(BuildContext context, GameState s, Color color) {
+    // Players waiting on someone else's turn can still propose trades to them.
+    if (!myTurn && s.phase == Phase.main && controller.localSeats.contains(seat)) {
+      return FilledButton.icon(
+        style: FilledButton.styleFrom(backgroundColor: Palette.sea),
+        onPressed: () => showTradeSheet(context, controller, s, seat),
+        icon: const Icon(Icons.handshake_rounded),
+        label: Text('Offer ${s.currentPlayer.name} a trade'),
+      );
+    }
     if (!myTurn || s.phase == Phase.finished || s.phase == Phase.setup || s.phase == Phase.storm) {
       return Center(
         child: Text(
@@ -669,40 +678,98 @@ class _ControlPanel extends StatelessWidget {
   );
 }
 
-class _OfferBanner extends StatelessWidget {
-  const _OfferBanner({required this.state, required this.controller});
+class _OffersPanel extends StatelessWidget {
+  const _OffersPanel({required this.state, required this.controller});
   final GameState state;
   final GameController controller;
 
-  Widget _bag(ResourceBag b) => Wrap(
-    spacing: 2,
-    children: [
+  @override
+  Widget build(BuildContext context) {
+    final offers = state.offers.reversed.toList();
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      constraints: const BoxConstraints(maxHeight: 168),
+      child: ListView.separated(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        itemCount: offers.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 6),
+        itemBuilder: (_, i) => OfferCard(offer: offers[i], state: state, controller: controller),
+      ),
+    );
+  }
+}
+
+/// One open trade, with the buttons that the players on this device may use.
+class OfferCard extends StatelessWidget {
+  const OfferCard({super.key, required this.offer, required this.state, required this.controller});
+  final TradeOffer offer;
+  final GameState state;
+  final GameController controller;
+
+  static Widget bagChips(ResourceBag b, {double size = 18}) {
+    final parts = [
       for (final r in Resource.values)
-        if (b[r]! > 0)
+        if (b[r]! > 0) r,
+    ];
+    if (parts.isEmpty) {
+      return Text(
+        'nothing',
+        style: TextStyle(fontStyle: FontStyle.italic, color: Palette.ink.withValues(alpha: 0.55)),
+      );
+    }
+    return Wrap(
+      spacing: 4,
+      runSpacing: 2,
+      children: [
+        for (final r in parts)
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text('${b[r]}', style: const TextStyle(fontWeight: FontWeight.w800)),
-              ResourceIcon(r, size: 18),
+              ResourceIcon(r, size: size),
             ],
           ),
-    ],
-  );
+      ],
+    );
+  }
+
+  Widget _pill(String label, {bool primary = false, VoidCallback? onTap}) {
+    final enabled = onTap != null;
+    final bg = primary ? (enabled ? Palette.sea : Palette.ink.withValues(alpha: 0.12)) : Colors.white;
+    final fg = primary ? (enabled ? Colors.white : Palette.ink.withValues(alpha: 0.45)) : Palette.seaDeep;
+    return Material(
+      color: bg,
+      shape: StadiumBorder(side: primary ? BorderSide.none : BorderSide(color: Palette.seaDeep.withValues(alpha: 0.35))),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          child: Text(
+            label,
+            style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 13),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final o = state.offer!;
+    final o = offer;
     final from = state.players[o.from];
-    // Who on this device could accept: in pass-and-play, anyone but the offerer.
-    final takers = [
-      for (var i = 0; i < state.players.length; i++)
-        if (i != o.from && controller.localSeats.contains(i) && bagCovers(state.players[i].hand, o.want)) i,
+    final local = controller.localSeats;
+    final many = local.length > 1;
+    final recipients = [
+      for (final t in local)
+        if (o.isFor(t)) t,
     ];
+    final target = o.to == null ? 'everyone' : state.players[o.to!].name;
     return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.75),
+        color: Colors.white.withValues(alpha: 0.8),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Palette.gold, width: 1.5),
       ),
@@ -713,24 +780,99 @@ class _OfferBanner extends StatelessWidget {
             children: [
               PlayerDot(color: Palette.players[from.color], size: 18),
               const SizedBox(width: 6),
-              Text('${from.name} offers ', style: const TextStyle(fontWeight: FontWeight.w700)),
-              _bag(o.give),
-              const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Icon(Icons.east_rounded, size: 16)),
-              _bag(o.want),
-            ],
-          ),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final t in takers)
-                FilledButton.tonal(
-                  onPressed: () => controller.submit(AcceptTrade(t)),
-                  child: Text(controller.localSeats.length > 1 ? '${state.players[t].name} accepts' : 'Accept'),
+              Expanded(
+                child: Text('${from.name} to $target', style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+              if (local.contains(o.from))
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => controller.submit(CancelTrade(o.from, o.id)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.close_rounded, size: 16, color: Palette.ink.withValues(alpha: 0.6)),
+                        Text(
+                          ' Withdraw',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Palette.ink.withValues(alpha: 0.6)),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              if (controller.localSeats.contains(o.from))
-                TextButton(onPressed: () => controller.submit(CancelTrade(o.from)), child: const Text('Withdraw')),
             ],
           ),
+          const SizedBox(height: 4),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'GIVES',
+                      style: TextStyle(
+                        fontSize: 10,
+                        letterSpacing: 1,
+                        fontWeight: FontWeight.w800,
+                        color: Palette.ink.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    bagChips(o.give),
+                  ],
+                ),
+              ),
+              const Padding(padding: EdgeInsets.fromLTRB(4, 10, 8, 0), child: Icon(Icons.swap_horiz_rounded, size: 18)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'WANTS',
+                      style: TextStyle(
+                        fontSize: 10,
+                        letterSpacing: 1,
+                        fontWeight: FontWeight.w800,
+                        color: Palette.ink.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    bagChips(o.want),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          for (final t in recipients)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  if (many) ...[
+                    PlayerDot(color: Palette.players[state.players[t].color], size: 16),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        state.players[t].name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  _pill(
+                    bagCovers(state.players[t].hand, o.want) ? 'Accept' : 'Not enough',
+                    primary: true,
+                    onTap: Engine.canAccept(state, o, t) ? () => controller.submit(AcceptTrade(t, o.id)) : null,
+                  ),
+                  const SizedBox(width: 6),
+                  _pill('Counter', onTap: () => showTradeSheet(context, controller, state, t, counter: o)),
+                  if (o.to == t) ...[const SizedBox(width: 6), _pill('Decline', onTap: () => controller.submit(CancelTrade(t, o.id)))],
+                ],
+              ),
+            ),
+          const SizedBox(height: 4),
         ],
       ),
     );

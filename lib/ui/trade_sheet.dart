@@ -8,19 +8,22 @@ import '../net/session.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-Future<void> showTradeSheet(BuildContext context, GameController c, GameState s, int seat) {
+/// Opens the trade sheet for [seat]. Pass [counter] to answer an offer: the
+/// sheet starts from that offer flipped around, addressed back to its maker.
+Future<void> showTradeSheet(BuildContext context, GameController c, GameState s, int seat, {TradeOffer? counter}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _TradeSheet(controller: c, state: s, seat: seat),
+    builder: (_) => _TradeSheet(controller: c, state: s, seat: seat, counter: counter),
   );
 }
 
 class _TradeSheet extends StatefulWidget {
-  const _TradeSheet({required this.controller, required this.state, required this.seat});
+  const _TradeSheet({required this.controller, required this.state, required this.seat, this.counter});
   final GameController controller;
   final GameState state;
   final int seat;
+  final TradeOffer? counter;
 
   @override
   State<_TradeSheet> createState() => _TradeSheetState();
@@ -29,91 +32,212 @@ class _TradeSheet extends StatefulWidget {
 class _TradeSheetState extends State<_TradeSheet> {
   Resource? _bankGive;
   Resource? _bankGet;
-  final ResourceBag _give = emptyBag();
-  final ResourceBag _want = emptyBag();
+  late final ResourceBag _give;
+  late final ResourceBag _want;
 
-  ResourceBag get hand => widget.state.players[widget.seat].hand;
+  /// Who the offer goes to; null means everyone.
+  int? _to;
+
+  GameState get s => widget.state;
+  int get seat => widget.seat;
+  bool get isActive => seat == s.current;
+  ResourceBag get hand => s.players[seat].hand;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.counter;
+    _give = c == null ? emptyBag() : {for (final r in Resource.values) r: c.want[r]!.clamp(0, hand[r]!)};
+    _want = c == null ? emptyBag() : Map.of(c.give);
+    _to = isActive ? c?.from : s.current;
+  }
+
+  void _bump(ResourceBag side, ResourceBag other, Resource r, int delta, int max) {
+    setState(() {
+      side[r] = (side[r]! + delta).clamp(0, max);
+      if (side[r]! > 0) other[r] = 0; // a resource sits on one side only
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final rate = Engine.bankRate(widget.state, widget.seat);
-    final canBank = _bankGive != null && _bankGet != null && _bankGive != _bankGet && hand[_bankGive]! >= rate;
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.sailing_rounded, color: Palette.sea),
-                const SizedBox(width: 8),
-                Text('The harbor', style: Theme.of(context).textTheme.titleLarge),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(color: Palette.sea, borderRadius: BorderRadius.circular(12)),
-                  child: Text(
-                    '$rate : 1',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-            Text(
-              rate == Rules.keepBankRate ? 'Your keep earns you the merchant rate.' : 'Own a keep to trade at ${Rules.keepBankRate} : 1.',
-              style: TextStyle(color: Palette.ink.withValues(alpha: 0.6), fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            _label('Give $rate'),
-            _picker(_bankGive, (r) => setState(() => _bankGive = r), enabled: (r) => hand[r]! >= rate),
-            const SizedBox(height: 8),
-            _label('Receive 1'),
-            _picker(_bankGet, (r) => setState(() => _bankGet = r), enabled: (r) => r != _bankGive),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: canBank
-                  ? () {
-                      widget.controller.submit(BankTrade(widget.seat, _bankGive!, _bankGet!));
-                      Navigator.pop(context);
-                    }
-                  : null,
-              child: const Text('Trade with the harbor'),
-            ),
-            const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(height: 1)),
-            Row(
-              children: [
-                const Icon(Icons.handshake_rounded, color: Palette.sea),
-                const SizedBox(width: 8),
-                Text('Offer to players', style: Theme.of(context).textTheme.titleLarge),
-              ],
-            ),
-            Text(
-              'Tap a card to add one. Tap again past the limit to reset.',
-              style: TextStyle(color: Palette.ink.withValues(alpha: 0.6), fontSize: 13),
-            ),
-            const SizedBox(height: 10),
-            _label('You give'),
-            _stepperRow(_give, max: (r) => hand[r]!),
-            const SizedBox(height: 8),
-            _label('You want'),
-            _stepperRow(_want, max: (_) => 9),
-            const SizedBox(height: 12),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Palette.sea),
-              onPressed: bagTotal(_give) > 0 && bagTotal(_want) > 0
-                  ? () {
-                      widget.controller.submit(OfferTrade(widget.seat, Map.of(_give), Map.of(_want)));
-                      Navigator.pop(context);
-                    }
-                  : null,
-              child: const Text('Make offer'),
-            ),
+            ..._players(context),
+            if (isActive && widget.counter == null) ...[
+              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(height: 1)),
+              ..._harbor(context),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  List<Widget> _players(BuildContext context) {
+    final others = [
+      for (var i = 0; i < s.players.length; i++)
+        if (i != seat) i,
+    ];
+    final total = bagTotal(_give) + bagTotal(_want);
+    final title = widget.counter != null ? 'Counter-offer' : (isActive ? 'Trade with players' : 'Offer ${s.currentPlayer.name} a trade');
+    return [
+      Row(
+        children: [
+          const Icon(Icons.handshake_rounded, color: Palette.sea),
+          const SizedBox(width: 8),
+          Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
+        ],
+      ),
+      Text(
+        'Any cards for any cards. Leave a side empty to make a gift or a request.',
+        style: TextStyle(color: Palette.ink.withValues(alpha: 0.6), fontSize: 13),
+      ),
+      const SizedBox(height: 12),
+      _label('Trade with'),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          if (isActive) _partner(null, 'Everyone', null),
+          for (final p in others)
+            if (isActive || p == s.current) _partner(p, s.players[p].name, Palette.players[s.players[p].color]),
+        ],
+      ),
+      const SizedBox(height: 14),
+      Row(
+        children: [
+          const SizedBox(width: 92),
+          Expanded(child: Center(child: _label('You give'))),
+          Expanded(child: Center(child: _label('You get'))),
+        ],
+      ),
+      for (final r in Resource.values)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 92,
+                child: Row(
+                  children: [
+                    ResourceIcon(r, size: 28),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(r.label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                          Text('have ${hand[r]}', style: TextStyle(fontSize: 11, color: Palette.ink.withValues(alpha: 0.55))),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _Stepper(value: _give[r]!, max: hand[r]!, onChanged: (d) => _bump(_give, _want, r, d, hand[r]!)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _Stepper(value: _want[r]!, max: 19, onChanged: (d) => _bump(_want, _give, r, d, 19)),
+              ),
+            ],
+          ),
+        ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              total == 0 ? 'Add cards on either side' : '${bagTotal(_give)} for ${bagTotal(_want)}',
+              style: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+          ),
+          if (total > 0)
+            TextButton(
+              onPressed: () => setState(() {
+                _give.updateAll((_, _) => 0);
+                _want.updateAll((_, _) => 0);
+              }),
+              child: const Text('Clear'),
+            ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      FilledButton.icon(
+        style: FilledButton.styleFrom(backgroundColor: Palette.sea),
+        onPressed: total > 0
+            ? () {
+                widget.controller.submit(OfferTrade(seat, Map.of(_give), Map.of(_want), to: _to));
+                Navigator.pop(context);
+              }
+            : null,
+        icon: const Icon(Icons.send_rounded, size: 20),
+        label: Text(_to == null ? 'Offer to everyone' : 'Offer to ${s.players[_to!].name}'),
+      ),
+    ];
+  }
+
+  Widget _partner(int? p, String name, Color? color) {
+    final selected = _to == p;
+    return ChoiceChip(
+      avatar: color == null ? const Icon(Icons.groups_rounded, size: 18) : PlayerDot(color: color, size: 18),
+      label: Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: Palette.gold.withValues(alpha: 0.35),
+      side: BorderSide(color: selected ? Palette.gold : Palette.ink.withValues(alpha: 0.15), width: selected ? 2 : 1),
+      onSelected: isActive ? (_) => setState(() => _to = p) : null,
+    );
+  }
+
+  List<Widget> _harbor(BuildContext context) {
+    final rate = Engine.bankRate(s, seat);
+    final canBank = _bankGive != null && _bankGet != null && _bankGive != _bankGet && hand[_bankGive]! >= rate;
+    return [
+      Row(
+        children: [
+          const Icon(Icons.sailing_rounded, color: Palette.sea),
+          const SizedBox(width: 8),
+          Text('The harbor', style: Theme.of(context).textTheme.titleLarge),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: Palette.sea, borderRadius: BorderRadius.circular(12)),
+            child: Text(
+              '$rate : 1',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+      Text(
+        rate == Rules.keepBankRate ? 'Your keep earns you the merchant rate.' : 'Own a keep to trade at ${Rules.keepBankRate} : 1.',
+        style: TextStyle(color: Palette.ink.withValues(alpha: 0.6), fontSize: 13),
+      ),
+      const SizedBox(height: 12),
+      _label('Give $rate'),
+      _picker(_bankGive, (r) => setState(() => _bankGive = r), enabled: (r) => hand[r]! >= rate),
+      const SizedBox(height: 8),
+      _label('Receive 1'),
+      _picker(_bankGet, (r) => setState(() => _bankGet = r), enabled: (r) => r != _bankGive),
+      const SizedBox(height: 12),
+      FilledButton(
+        onPressed: canBank
+            ? () {
+                widget.controller.submit(BankTrade(seat, _bankGive!, _bankGet!));
+                Navigator.pop(context);
+              }
+            : null,
+        child: const Text('Trade with the harbor'),
+      ),
+    ];
   }
 
   Widget _label(String t) => Padding(
@@ -137,26 +261,57 @@ class _TradeSheetState extends State<_TradeSheet> {
       ],
     );
   }
+}
 
-  Widget _stepperRow(ResourceBag b, {required int Function(Resource) max}) {
-    return Row(
-      children: [
-        for (final r in Resource.values)
+/// − count + control.
+class _Stepper extends StatelessWidget {
+  const _Stepper({required this.value, required this.max, required this.onChanged});
+  final int value;
+  final int max;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = value > 0;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      height: 40,
+      decoration: BoxDecoration(
+        color: active ? Palette.gold.withValues(alpha: 0.28) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: active ? Palette.gold : Palette.ink.withValues(alpha: 0.12), width: active ? 2 : 1),
+      ),
+      child: Row(
+        children: [
+          _btn(Icons.remove_rounded, value > 0 ? () => onChanged(-1) : null),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: _Tile(
-                resource: r,
-                selected: b[r]! > 0,
-                enabled: max(r) > 0,
-                onTap: () => setState(() => b[r] = b[r]! < max(r) ? b[r]! + 1 : 0),
-                caption: '× ${b[r]}',
+            child: Center(
+              child: Text(
+                '$value',
+                style: TextStyle(
+                  fontFamily: display,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                  color: active ? Palette.ink : Palette.ink.withValues(alpha: 0.35),
+                ),
               ),
             ),
           ),
-      ],
+          _btn(Icons.add_rounded, value < max ? () => onChanged(1) : null),
+        ],
+      ),
     );
   }
+
+  Widget _btn(IconData icon, VoidCallback? onTap) => InkResponse(
+    onTap: onTap,
+    radius: 20,
+    child: SizedBox(
+      width: 36,
+      height: 40,
+      child: Icon(icon, size: 20, color: onTap == null ? Palette.ink.withValues(alpha: 0.2) : Palette.seaDeep),
+    ),
+  );
 }
 
 class _Tile extends StatelessWidget {

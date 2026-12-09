@@ -21,9 +21,9 @@ sealed class GameAction {
       'roll' => RollDice(p),
       'storm' => MoveStorm(p, j['t'] as int, j['victim'] as int?),
       'bank' => BankTrade(p, Resource.values.byName(j['give'] as String), Resource.values.byName(j['get'] as String)),
-      'offer' => OfferTrade(p, b('give'), b('want')),
-      'accept' => AcceptTrade(p),
-      'cancel' => CancelTrade(p),
+      'offer' => OfferTrade(p, b('give'), b('want'), to: j['to'] as int?),
+      'accept' => AcceptTrade(p, j['id'] as int),
+      'cancel' => CancelTrade(p, j['id'] as int),
       'end' => EndTurn(p),
       final t => throw FormatException('Unknown action $t'),
     };
@@ -83,26 +83,38 @@ class BankTrade extends GameAction {
   Map<String, dynamic> get fields => {'give': give.name, 'get': get.name};
 }
 
+/// Propose a trade of any cards for any cards. The player whose turn it is
+/// may offer to one player ([to]) or to everyone (null). Anyone else may
+/// propose (or counter) only to the player whose turn it is.
 class OfferTrade extends GameAction {
-  const OfferTrade(super.player, this.give, this.want);
+  const OfferTrade(super.player, this.give, this.want, {this.to});
   final ResourceBag give;
   final ResourceBag want;
+  final int? to;
   @override
   String get type => 'offer';
   @override
-  Map<String, dynamic> get fields => {'give': bagToJson(give), 'want': bagToJson(want)};
+  Map<String, dynamic> get fields => {'give': bagToJson(give), 'want': bagToJson(want), 'to': to};
 }
 
+/// Accept the open offer [offerId]. Only a player it is addressed to may.
 class AcceptTrade extends GameAction {
-  const AcceptTrade(super.player);
+  const AcceptTrade(super.player, this.offerId);
+  final int offerId;
   @override
   String get type => 'accept';
+  @override
+  Map<String, dynamic> get fields => {'id': offerId};
 }
 
+/// Withdraw your own offer, or decline one addressed to you.
 class CancelTrade extends GameAction {
-  const CancelTrade(super.player);
+  const CancelTrade(super.player, this.offerId);
+  final int offerId;
   @override
   String get type => 'cancel';
+  @override
+  Map<String, dynamic> get fields => {'id': offerId};
 }
 
 class EndTurn extends GameAction {
