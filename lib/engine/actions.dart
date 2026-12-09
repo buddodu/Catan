@@ -24,6 +24,13 @@ sealed class GameAction {
       'offer' => OfferTrade(p, b('give'), b('want'), to: j['to'] as int?),
       'accept' => AcceptTrade(p, j['id'] as int),
       'cancel' => CancelTrade(p, j['id'] as int),
+      'buy' => BuyCharter(p),
+      'play' => PlayCharter(
+        p,
+        Charter.values.byName(j['c'] as String),
+        first: j['r1'] == null ? null : Resource.values.byName(j['r1'] as String),
+        second: j['r2'] == null ? null : Resource.values.byName(j['r2'] as String),
+      ),
       'end' => EndTurn(p),
       final t => throw FormatException('Unknown action $t'),
     };
@@ -115,6 +122,24 @@ class CancelTrade extends GameAction {
   String get type => 'cancel';
   @override
   Map<String, dynamic> get fields => {'id': offerId};
+}
+
+class BuyCharter extends GameAction {
+  const BuyCharter(super.player);
+  @override
+  String get type => 'buy';
+}
+
+/// Play a charter. Harvest uses [first] and [second]; Market Day uses [first].
+class PlayCharter extends GameAction {
+  const PlayCharter(super.player, this.charter, {this.first, this.second});
+  final Charter charter;
+  final Resource? first;
+  final Resource? second;
+  @override
+  String get type => 'play';
+  @override
+  Map<String, dynamic> get fields => {'c': charter.name, 'r1': first?.name, 'r2': second?.name};
 }
 
 class EndTurn extends GameAction {

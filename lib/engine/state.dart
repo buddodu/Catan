@@ -4,18 +4,60 @@ import 'models.dart';
 enum Phase { setup, roll, storm, main, finished }
 
 class Player {
-  Player({required this.name, required this.color, ResourceBag? hand}) : hand = hand ?? emptyBag();
+  Player({
+    required this.name,
+    required this.color,
+    ResourceBag? hand,
+    Map<Charter, int>? charters,
+    Map<Charter, int>? freshCharters,
+    this.wardensPlayed = 0,
+  }) : hand = hand ?? emptyBag(),
+       charters = charters ?? {for (final c in Charter.values) c: 0},
+       freshCharters = freshCharters ?? {for (final c in Charter.values) c: 0};
 
   final String name;
   final int color; // index into the UI palette
   final ResourceBag hand;
 
-  Player copy() => Player(name: name, color: color, hand: Map.of(hand));
+  /// Charters ready to play.
+  final Map<Charter, int> charters;
 
-  Map<String, dynamic> toJson() => {'name': name, 'color': color, 'hand': bagToJson(hand)};
+  /// Charters bought this turn: they cannot be played until next turn.
+  final Map<Charter, int> freshCharters;
+  int wardensPlayed;
 
-  factory Player.fromJson(Map<String, dynamic> j) =>
-      Player(name: j['name'] as String, color: j['color'] as int, hand: bagFromJson((j['hand'] as Map).cast<String, dynamic>()));
+  int get charterCount => charters.values.fold(0, (a, b) => a + b) + freshCharters.values.fold(0, (a, b) => a + b);
+  int get monuments => charters[Charter.monument]! + freshCharters[Charter.monument]!;
+
+  Player copy() => Player(
+    name: name,
+    color: color,
+    hand: Map.of(hand),
+    charters: Map.of(charters),
+    freshCharters: Map.of(freshCharters),
+    wardensPlayed: wardensPlayed,
+  );
+
+  static Map<String, int> _cj(Map<Charter, int> m) => {for (final e in m.entries) e.key.name: e.value};
+  static Map<Charter, int> _cf(Object? j) => {for (final c in Charter.values) c: ((j as Map?)?[c.name] as num?)?.toInt() ?? 0};
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'color': color,
+    'hand': bagToJson(hand),
+    'charters': _cj(charters),
+    'fresh': _cj(freshCharters),
+    'wardens': wardensPlayed,
+  };
+
+  factory Player.fromJson(Map<String, dynamic> j) => Player(
+    name: j['name'] as String,
+    color: j['color'] as int,
+    hand: bagFromJson((j['hand'] as Map).cast<String, dynamic>()),
+    charters: _cf(j['charters']),
+    freshCharters: _cf(j['fresh']),
+    wardensPlayed: j['wardens'] as int? ?? 0,
+  );
 }
 
 class Building {
@@ -72,12 +114,18 @@ class GameState {
     this.winner,
     List<TradeOffer>? offers,
     this.nextOfferId = 1,
+    List<Charter>? deck,
+    this.charterPlayed = false,
+    this.freePaths = 0,
+    this.stormReturn,
+    this.grandWatchHolder,
     this.turn = 1,
     this.version = 0,
     List<String>? log,
   }) : buildings = buildings ?? {},
        paths = paths ?? {},
        offers = offers ?? [],
+       deck = deck ?? [],
        log = log ?? [];
 
   final Board board;
@@ -106,6 +154,19 @@ class GameState {
   /// Open trade proposals. Every trade involves the player whose turn it is.
   final List<TradeOffer> offers;
   int nextOfferId;
+
+  /// Undrawn charters, top of the deck last.
+  final List<Charter> deck;
+
+  /// Whether the current player already played a charter this turn.
+  bool charterPlayed;
+
+  /// Free paths left from Roadwrights this turn.
+  int freePaths;
+
+  /// Phase to return to after a Warden's storm (it may be played before rolling).
+  Phase? stormReturn;
+  int? grandWatchHolder;
   int turn;
 
   /// Incremented on every applied action. Used to order network updates.
@@ -130,6 +191,11 @@ class GameState {
     winner: winner,
     offers: List.of(offers),
     nextOfferId: nextOfferId,
+    deck: List.of(deck),
+    charterPlayed: charterPlayed,
+    freePaths: freePaths,
+    stormReturn: stormReturn,
+    grandWatchHolder: grandWatchHolder,
     turn: turn,
     version: version,
     log: List.of(log),
@@ -151,6 +217,11 @@ class GameState {
     'winner': winner,
     'offers': [for (final o in offers) o.toJson()],
     'nextOffer': nextOfferId,
+    'deck': [for (final c in deck) c.name],
+    'charterPlayed': charterPlayed,
+    'freePaths': freePaths,
+    'stormReturn': stormReturn?.name,
+    'grandWatch': grandWatchHolder,
     'turn': turn,
     'version': version,
     'log': log,
@@ -177,6 +248,11 @@ class GameState {
       winner: j['winner'] as int?,
       offers: [for (final o in j['offers'] as List) TradeOffer.fromJson((o as Map).cast<String, dynamic>())],
       nextOfferId: j['nextOffer'] as int,
+      deck: [for (final c in j['deck'] as List) Charter.values.byName(c as String)],
+      charterPlayed: j['charterPlayed'] as bool,
+      freePaths: j['freePaths'] as int,
+      stormReturn: j['stormReturn'] == null ? null : Phase.values.byName(j['stormReturn'] as String),
+      grandWatchHolder: j['grandWatch'] as int?,
       turn: j['turn'] as int,
       version: j['version'] as int,
       log: (j['log'] as List).cast<String>(),

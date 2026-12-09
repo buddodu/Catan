@@ -25,7 +25,14 @@ class Engine {
       players: [for (var i = 0; i < names.length; i++) Player(name: names[i], color: i)],
       rngState: Rng(seed ^ 0x5EED).state,
       stormTile: wastes,
+      deck: _shuffledDeck(seed),
     )..log.add('A new island rises. ${names.first} places first.');
+  }
+
+  static List<Charter> _shuffledDeck(int seed) {
+    final deck = [for (final c in Charter.values) ...List.filled(c.copies, c)];
+    Rng(seed ^ 0xDEC4).shuffle(deck);
+    return deck;
   }
 
   /// Player index whose turn it is in setup step [t] (snake order).
@@ -57,6 +64,10 @@ class Engine {
             _storm(n, a.tile, a.victim);
           case BankTrade():
             _bank(n, a.give, a.get);
+          case BuyCharter():
+            _buy(n);
+          case PlayCharter():
+            _play(n, a);
           case EndTurn():
             _endTurn(n);
           case AcceptTrade() || OfferTrade() || CancelTrade():
@@ -87,8 +98,18 @@ class Engine {
       if (b.owner == player) p += b.isKeep ? Rules.keepPoints : Rules.hamletPoints;
     }
     if (s.longestPathHolder == player) p += Rules.longestPathPoints;
-    return p;
+    if (s.grandWatchHolder == player) p += Rules.grandWatchPoints;
+    return p + s.players[player].monuments * Rules.monumentPoints;
   }
+
+  /// Points everyone can see: secret Monuments are left out.
+  static int publicPoints(GameState s, int player) => points(s, player) - s.players[player].monuments * Rules.monumentPoints;
+
+  /// Charters [player] may play right now.
+  static List<Charter> playableCharters(GameState s, int player) => [
+    for (final c in Charter.values)
+      if (check(s, PlayCharter(player, c, first: Resource.timber, second: Resource.timber)) == null) c,
+  ];
 
   static int bankRate(GameState s, int player) =>
       s.buildings.values.any((b) => b.owner == player && b.isKeep) ? Rules.keepBankRate : Rules.bankRate;
@@ -257,7 +278,11 @@ class Engine {
     if (s.paths.values.where((o) => o == s.current).length >= Rules.maxPaths) {
       throw RuleViolation('No paths left');
     }
-    _pay(s, Rules.pathCost);
+    if (s.freePaths > 0) {
+      s.freePaths--;
+    } else {
+      _pay(s, Rules.pathCost);
+    }
     s.paths[e] = s.current;
     s.log.add('${s.currentPlayer.name} built a path.');
     _updateLongestPath(s);
@@ -357,7 +382,75 @@ class Engine {
       }
       s.log.add('${s.currentPlayer.name} raided ${s.players[victim].name}.');
     }
-    s.phase = Phase.main;
+    s.phase = s.stormReturn ?? Phase.main;
+    s.stormReturn = null;
+  }
+
+  // --------------------------------------------------------------- charters
+
+  static void _buy(GameState s) {
+    _requireMain(s);
+    if (s.deck.isEmpty) throw RuleViolation('The charter deck is empty');
+    _pay(s, Rules.charterCost);
+    final c = s.deck.removeLast();
+    s.currentPlayer.freshCharters[c] = s.currentPlayer.freshCharters[c]! + 1;
+    s.log.add('${s.currentPlayer.name} bought a charter.');
+  }
+
+  static void _play(GameState s, PlayCharter a) {
+    final c = a.charter;
+    if (c == Charter.monument) throw RuleViolation('Monuments count by themselves');
+    if (s.phase == Phase.roll ? c != Charter.warden : s.phase != Phase.main) {
+      throw RuleViolation(s.phase == Phase.roll ? 'Roll the dice first' : 'You cannot play that now');
+    }
+    if (s.charterPlayed) throw RuleViolation('One charter per turn');
+    final p = s.currentPlayer;
+    if (p.charters[c]! == 0) {
+      throw RuleViolation(p.freshCharters[c]! > 0 ? 'Charters bought this turn wait until next turn' : 'You do not have that charter');
+    }
+    switch (c) {
+      case Charter.warden:
+        p.wardensPlayed++;
+        s.stormReturn = s.phase;
+        s.phase = Phase.storm;
+        _updateGrandWatch(s);
+      case Charter.roadwrights:
+        final left = Rules.maxPaths - s.paths.values.where((o) => o == s.current).length;
+        if (left <= 0 || legalPathSpots(s, s.current).isEmpty) throw RuleViolation('There is nowhere to build a path');
+        s.freePaths = left < Rules.freePathsPerCharter ? left : Rules.freePathsPerCharter;
+      case Charter.harvest:
+        final r1 = a.first, r2 = a.second;
+        if (r1 == null || r2 == null) throw RuleViolation('Choose two resources');
+        p.hand[r1] = p.hand[r1]! + 1;
+        p.hand[r2] = p.hand[r2]! + 1;
+      case Charter.marketDay:
+        final r = a.first;
+        if (r == null) throw RuleViolation('Choose a resource');
+        var got = 0;
+        for (var i = 0; i < s.players.length; i++) {
+          final other = s.players[i];
+          if (i == s.current || other.hand[r]! == 0) continue;
+          other.hand[r] = other.hand[r]! - 1;
+          got++;
+        }
+        p.hand[r] = p.hand[r]! + got;
+      case Charter.monument:
+        break;
+    }
+    p.charters[c] = p.charters[c]! - 1;
+    s.charterPlayed = true;
+    s.log.add('${p.name} played ${c.label}.');
+  }
+
+  static void _updateGrandWatch(GameState s) {
+    final holder = s.grandWatchHolder;
+    final me = s.current;
+    final mine = s.players[me].wardensPlayed;
+    if (mine < Rules.grandWatchMinimum || holder == me) return;
+    if (holder == null || mine > s.players[holder].wardensPlayed) {
+      s.grandWatchHolder = me;
+      s.log.add('${s.players[me].name} now holds the Grand Watch.');
+    }
   }
 
   // ---------------------------------------------------------------- trading
@@ -445,6 +538,13 @@ class Engine {
   static void _endTurn(GameState s) {
     _requireMain(s);
     s.offers.clear();
+    final p = s.currentPlayer;
+    for (final c in Charter.values) {
+      p.charters[c] = p.charters[c]! + p.freshCharters[c]!;
+      p.freshCharters[c] = 0;
+    }
+    s.charterPlayed = false;
+    s.freePaths = 0;
     s.current = (s.current + 1) % s.players.length;
     s.phase = Phase.roll;
     s.turn++;

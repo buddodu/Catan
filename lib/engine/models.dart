@@ -35,6 +35,37 @@ extension TerrainInfo on Terrain {
   };
 }
 
+/// Hexhaven's development cards. Bought from a shuffled deck, kept hidden,
+/// and played one per turn (never on the turn they were bought).
+enum Charter { warden, roadwrights, harvest, marketDay, monument }
+
+extension CharterInfo on Charter {
+  String get label => switch (this) {
+    Charter.warden => 'Warden',
+    Charter.roadwrights => 'Roadwrights',
+    Charter.harvest => 'Bountiful Harvest',
+    Charter.marketDay => 'Market Day',
+    Charter.monument => 'Monument',
+  };
+
+  String get rule => switch (this) {
+    Charter.warden => 'Move the storm and raid a neighbor. You may play it before rolling. Three wardens earn the Grand Watch.',
+    Charter.roadwrights => 'Build two paths for free.',
+    Charter.harvest => 'Take any two resources from the bank.',
+    Charter.marketDay => 'Name a resource. Every other player who has one gives you one.',
+    Charter.monument => 'Worth 1 point. Stays secret until the game ends, and needs no playing.',
+  };
+
+  /// How many of each are in the deck.
+  int get copies => switch (this) {
+    Charter.warden => 14,
+    Charter.roadwrights => 2,
+    Charter.harvest => 2,
+    Charter.marketDay => 2,
+    Charter.monument => 5,
+  };
+}
+
 /// A bag of resources. Immutable-friendly helpers live on [ResourceBag].
 typedef ResourceBag = Map<Resource, int>;
 
@@ -80,6 +111,12 @@ class Rules {
   /// Default bank rate, and the better rate a player gets once they own a Keep.
   static const int bankRate = 4;
   static const int keepBankRate = 3;
+
+  static final ResourceBag charterCost = bag(wool: 1, grain: 1, ember: 1);
+  static const int grandWatchMinimum = 3;
+  static const int grandWatchPoints = 2;
+  static const int monumentPoints = 1;
+  static const int freePathsPerCharter = 2;
 
   static const int maxPaths = 15;
   static const int maxHamlets = 5;

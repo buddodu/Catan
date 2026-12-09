@@ -37,6 +37,8 @@ GameState playBots(GameState s, {int maxSteps = 4000, bool Function(GameState)? 
       s = Engine.apply(s, MoveStorm(p, tile.id, v.isEmpty ? null : v.first));
     } else {
       final tries = <GameAction>[
+        for (final c in Engine.playableCharters(s, p)) PlayCharter(p, c, first: Resource.ember, second: Resource.grain),
+        BuyCharter(p),
         for (final v in Engine.legalKeepSpots(s, p)) UpgradeKeep(p, v),
         for (final v in Engine.legalHamletSpots(s, p)) PlaceHamlet(p, v),
         for (final e in Engine.legalPathSpots(s, p).take(3)) PlacePath(p, e),

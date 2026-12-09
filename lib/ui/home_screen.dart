@@ -7,6 +7,7 @@ import '../engine/models.dart';
 import '../net/session.dart';
 import 'art/paint_utils.dart';
 import 'board_painter.dart';
+import 'charters_sheet.dart';
 import 'game_screen.dart';
 import 'nearby_screens.dart';
 import 'theme.dart';
@@ -359,6 +360,35 @@ class RulesSheet extends StatelessWidget {
             'Hamlets need two sides of space from any building, and must sit on one of your paths. '
             'A keep upgrades a hamlet and collects double. The longest unbroken road of ${Rules.longestPathMinimum}+ paths earns ${Rules.longestPathPoints} points.',
           ),
+          h('Charters'),
+          p(
+            'Buy a charter for 1 wool, 1 grain and 1 ember. Charters stay hidden. You can play one per turn, but not on the turn you bought it.',
+          ),
+          for (final c in Charter.values)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CharterCard(charter: c, width: 44),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${c.label} (${c.copies})\n',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          TextSpan(text: c.rule),
+                        ],
+                      ),
+                      style: const TextStyle(fontSize: 14, height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           h('Setup'),
           p(
             'Each player founds two hamlets, each with a path. The order snakes: 1, 2, 3, 3, 2, 1. Your second hamlet gives you one card from every tile it touches.',

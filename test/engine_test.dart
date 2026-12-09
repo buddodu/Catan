@@ -175,6 +175,114 @@ void main() {
       expect(Engine.check(s, OfferTrade(1, bag(), bag(ember: 1))), 'Trades happen after the roll');
     });
 
+    group('charters', () {
+      GameState withCards(Map<Charter, int> cards, {int seed = 11}) {
+        final s = mainPhase(seed, ['A', 'B', 'C']).copy();
+        s.players[0].charters.addAll(cards);
+        return s;
+      }
+
+      test('the deck has 25 shuffled cards', () {
+        final s = Engine.newGame(names: ['A', 'B'], seed: 1);
+        expect(s.deck, hasLength(25));
+        expect(s.deck.where((c) => c == Charter.warden), hasLength(14));
+        expect(jsonEncode(Engine.newGame(names: ['A', 'B'], seed: 1).toJson()), jsonEncode(s.toJson()));
+      });
+
+      test('buying costs wool, grain and ember and waits a turn', () {
+        var s = mainPhase(11, ['A', 'B']);
+        s.players[0].hand.addAll(bag(wool: 1, grain: 1, ember: 1));
+        final top = s.deck.last;
+        s = Engine.apply(s, BuyCharter(0));
+        expect(s.deck, hasLength(24));
+        expect(bagTotal(s.players[0].hand), 0);
+        expect(s.players[0].freshCharters[top], 1);
+        if (top != Charter.monument) {
+          expect(
+            Engine.check(s, PlayCharter(0, top, first: Resource.wool, second: Resource.wool)),
+            'Charters bought this turn wait until next turn',
+          );
+        }
+        s = Engine.apply(s, EndTurn(0));
+        expect(s.players[0].charters[top], 1);
+        expect(s.players[0].freshCharters[top], 0);
+        expect(Engine.check(s, BuyCharter(1)), 'Roll the dice first');
+      });
+
+      test('warden can be played before rolling and returns to the roll', () {
+        var s = playSetup(Engine.newGame(names: ['A', 'B'], seed: 5));
+        s.players[0].charters[Charter.warden] = 1;
+        s = Engine.apply(s, PlayCharter(0, Charter.warden));
+        expect(s.phase, Phase.storm);
+        final t = s.board.tiles.firstWhere((t) => t.id != s.stormTile).id;
+        final v = Engine.stormVictims(s, t, 0);
+        s = Engine.apply(s, MoveStorm(0, t, v.isEmpty ? null : v.first));
+        expect(s.phase, Phase.roll);
+        expect(s.players[0].wardensPlayed, 1);
+      });
+
+      test('three wardens earn the Grand Watch, and more wardens take it', () {
+        var s = withCards({Charter.warden: 3});
+        void warden(int p) {
+          s = Engine.apply(s, PlayCharter(p, Charter.warden));
+          final t = s.board.tiles.firstWhere((t) => t.id != s.stormTile).id;
+          final v = Engine.stormVictims(s, t, p);
+          s = Engine.apply(s, MoveStorm(p, t, v.isEmpty ? null : v.first));
+          s.charterPlayed = false; // test shortcut: allow several in one turn
+        }
+
+        warden(0);
+        warden(0);
+        expect(s.grandWatchHolder, isNull);
+        final before = Engine.points(s, 0);
+        warden(0);
+        expect(s.grandWatchHolder, 0);
+        expect(Engine.points(s, 0), before + Rules.grandWatchPoints);
+      });
+
+      test('one charter per turn', () {
+        var s = withCards({Charter.harvest: 2});
+        s = Engine.apply(s, PlayCharter(0, Charter.harvest, first: Resource.ember, second: Resource.ember));
+        expect(Engine.check(s, PlayCharter(0, Charter.harvest, first: Resource.ember, second: Resource.ember)), 'One charter per turn');
+      });
+
+      test('bountiful harvest gives two chosen resources', () {
+        var s = withCards({Charter.harvest: 1});
+        final before = s.players[0].hand[Resource.ember]!;
+        expect(Engine.check(s, PlayCharter(0, Charter.harvest, first: Resource.ember)), 'Choose two resources');
+        s = Engine.apply(s, PlayCharter(0, Charter.harvest, first: Resource.ember, second: Resource.ember));
+        expect(s.players[0].hand[Resource.ember], before + 2);
+        expect(s.players[0].charters[Charter.harvest], 0);
+      });
+
+      test('market day takes one of a resource from each other player', () {
+        var s = withCards({Charter.marketDay: 1});
+        s.players[0].hand.addAll(bag());
+        s.players[1].hand.addAll(bag(grain: 3));
+        s.players[2].hand.addAll(bag());
+        s = Engine.apply(s, PlayCharter(0, Charter.marketDay, first: Resource.grain));
+        expect(s.players[0].hand[Resource.grain], 1);
+        expect(s.players[1].hand[Resource.grain], 2);
+      });
+
+      test('roadwrights build two paths for free', () {
+        var s = withCards({Charter.roadwrights: 1});
+        s.players[0].hand.addAll(bag());
+        s = Engine.apply(s, PlayCharter(0, Charter.roadwrights));
+        expect(s.freePaths, 2);
+        s = Engine.apply(s, PlacePath(0, Engine.legalPathSpots(s, 0).first));
+        s = Engine.apply(s, PlacePath(0, Engine.legalPathSpots(s, 0).first));
+        expect(s.freePaths, 0);
+        expect(Engine.check(s, PlacePath(0, Engine.legalPathSpots(s, 0).first)), 'Not enough resources');
+      });
+
+      test('monuments are secret points that cannot be played', () {
+        final s = withCards({Charter.monument: 2});
+        expect(Engine.check(s, PlayCharter(0, Charter.monument)), 'Monuments count by themselves');
+        expect(Engine.points(s, 0) - Engine.publicPoints(s, 0), 2);
+      });
+    });
+
     test('storm discards hoards above the limit', () {
       var s = playSetup(Engine.newGame(names: ['A', 'B'], seed: 2));
       // Find a seed state whose next roll is 7 by trying successive rng states.
@@ -234,6 +342,9 @@ void main() {
         OfferTrade(0, bag(timber: 1), bag(grain: 2)),
         OfferTrade(2, bag(timber: 3, wool: 1), bag(), to: 1),
         AcceptTrade(1, 7),
+        BuyCharter(2),
+        PlayCharter(0, Charter.harvest, first: Resource.grain, second: Resource.ember),
+        PlayCharter(1, Charter.warden),
         CancelTrade(0, 3),
         EndTurn(3),
       ];

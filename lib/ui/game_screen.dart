@@ -8,6 +8,7 @@ import '../engine/models.dart';
 import '../engine/state.dart';
 import '../net/session.dart';
 import 'board_painter.dart';
+import 'charters_sheet.dart';
 import 'theme.dart';
 import 'trade_sheet.dart';
 import 'widgets.dart';
@@ -257,6 +258,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                   bottom: false,
                   child: _PlayersBar(
                     state: s,
+                    viewer: _seat,
                     offline: c.offlineSeats,
                     onBack: () async {
                       if (await _confirmLeave() && context.mounted) Navigator.pop(context);
@@ -355,8 +357,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 }
 
 class _PlayersBar extends StatelessWidget {
-  const _PlayersBar({required this.state, required this.offline, required this.onBack});
+  const _PlayersBar({required this.state, required this.viewer, required this.offline, required this.onBack});
   final GameState state;
+  final int viewer;
   final Set<int> offline;
   final VoidCallback onBack;
 
@@ -414,7 +417,7 @@ class _PlayersBar extends StatelessWidget {
                     children: [
                       const Icon(Icons.star_rounded, size: 13, color: Palette.gold),
                       Text(
-                        '${Engine.points(state, i)}',
+                        '${i == viewer || state.phase == Phase.finished ? Engine.points(state, i) : Engine.publicPoints(state, i)}',
                         style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 12),
                       ),
                       const SizedBox(width: 6),
@@ -423,9 +426,21 @@ class _PlayersBar extends StatelessWidget {
                         ' ${bagTotal(p.hand)}',
                         style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
                       ),
+                      if (p.charterCount > 0) ...[
+                        const SizedBox(width: 6),
+                        Icon(Icons.collections_bookmark_rounded, size: 12, color: fg.withValues(alpha: 0.7)),
+                        Text(
+                          ' ${p.charterCount}',
+                          style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ],
                       if (state.longestPathHolder == i) ...[
                         const SizedBox(width: 6),
                         Icon(Icons.route_rounded, size: 13, color: active ? Palette.danger : Palette.gold),
+                      ],
+                      if (state.grandWatchHolder == i) ...[
+                        const SizedBox(width: 4),
+                        Icon(Icons.shield_rounded, size: 13, color: active ? Palette.sea : Palette.gold),
                       ],
                       if (offline.contains(i)) ...[
                         const SizedBox(width: 6),
@@ -497,12 +512,14 @@ class _ControlPanel extends StatelessWidget {
     return switch (s.phase) {
       Phase.setup => s.setupPendingVertex == null ? 'Found a hamlet on a glowing corner' : 'Lay a path from your new hamlet',
       Phase.roll => 'Your turn, $name',
+      Phase.storm when s.stormReturn != null => 'Warden! Tap a tile to send the storm',
       Phase.storm => 'Storm! Tap a tile to send it there',
       Phase.main => switch (mode) {
         BuildMode.path => 'Tap a glowing side to build a path',
         BuildMode.hamlet => 'Tap a glowing corner to found a hamlet',
         BuildMode.keep => 'Tap a hamlet to raise a keep',
-        BuildMode.none => 'Build, trade, or end your turn',
+        BuildMode.none =>
+          s.freePaths > 0 ? 'Roadwrights: build ${s.freePaths} free path${s.freePaths == 1 ? '' : 's'}' : 'Build, trade, or end your turn',
       },
       Phase.finished => '',
     };
@@ -599,14 +616,25 @@ class _ControlPanel extends StatelessWidget {
       );
     }
     if (s.phase == Phase.roll) {
-      return FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: Palette.danger,
-          textStyle: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 20),
-        ),
-        onPressed: () => controller.submit(RollDice(seat)),
-        icon: const Icon(Icons.casino_rounded, size: 26),
-        label: const Text('Roll the dice'),
+      return Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Palette.danger,
+                  textStyle: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 20),
+                ),
+                onPressed: () => controller.submit(RollDice(seat)),
+                icon: const Icon(Icons.casino_rounded, size: 26),
+                label: const Text('Roll the dice'),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          _chartersButton(context, s),
+        ],
       );
     }
     return Row(
@@ -614,16 +642,44 @@ class _ControlPanel extends StatelessWidget {
         _build(PieceIcon.path(color: color), 'Path', BuildMode.path, Rules.pathCost),
         _build(PieceIcon.hamlet(color: color), 'Hamlet', BuildMode.hamlet, Rules.hamletCost),
         _build(PieceIcon.keep(color: color), 'Keep', BuildMode.keep, Rules.keepCost),
-        const SizedBox(width: 4),
+        const SizedBox(width: 3),
+        _chartersButton(context, s),
+        const SizedBox(width: 3),
         _square(Icons.swap_horiz_rounded, 'Trade', Palette.sea, () => showTradeSheet(context, controller, s, seat)),
-        const SizedBox(width: 4),
+        const SizedBox(width: 3),
         _square(Icons.check_rounded, 'End', Palette.seaDeep, () => controller.submit(EndTurn(seat))),
       ],
     );
   }
 
+  Widget _chartersButton(BuildContext context, GameState s) {
+    final n = s.players[seat].charterCount;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        _square(
+          Icons.collections_bookmark_rounded,
+          'Cards',
+          const Color(0xFF6B4E8C),
+          () => showChartersSheet(context, controller, s, seat),
+        ),
+        if (n > 0)
+          Positioned(
+            top: -5,
+            right: -4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: Palette.gold, borderRadius: BorderRadius.circular(10)),
+              child: Text('$n', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _build(Widget icon, String label, BuildMode m, ResourceBag price) {
-    final affordable = bagCovers(state.players[seat].hand, price);
+    final free = m == BuildMode.path && state.freePaths > 0;
+    final affordable = free || bagCovers(state.players[seat].hand, price);
     final selected = mode == m;
     return Expanded(
       child: Padding(
@@ -656,7 +712,7 @@ class _ControlPanel extends StatelessWidget {
   }
 
   Widget _square(IconData icon, String label, Color bg, VoidCallback onTap) => SizedBox(
-    width: 56,
+    width: 52,
     child: Material(
       color: bg,
       borderRadius: BorderRadius.circular(14),

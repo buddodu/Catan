@@ -115,6 +115,26 @@ void main() {
     await shoot(tester, '5b_offers');
   });
 
+  testWidgets('charters', (tester) async {
+    phone(tester);
+    var s = playBots(Engine.newGame(names: ['Ada', 'Bo', 'Cy'], seed: 8), stopWhen: (s) => s.turn >= 20 && s.phase == Phase.main);
+    s = s.copy();
+    final me = s.players[s.current];
+    me.charters.addAll({Charter.warden: 2, Charter.harvest: 1, Charter.marketDay: 1, Charter.monument: 1});
+    me.freshCharters[Charter.roadwrights] = 1;
+    me.hand.addAll(bag(wool: 1, grain: 2, ember: 1));
+    final c = LocalGameController.fromState(s);
+    await tester.pumpWidget(_app(GameScreen(controller: c)));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shoot(tester, '9_cards_button');
+    await tester.tap(find.text('Cards'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Bountiful Harvest'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await shoot(tester, '10_charters');
+  });
+
   testWidgets('handoff', (tester) async {
     phone(tester);
     final s = playSetup(Engine.newGame(names: ['Ada', 'Bo'], seed: 3));
