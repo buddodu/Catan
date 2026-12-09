@@ -1,0 +1,413 @@
+import 'actions.dart';
+import 'board.dart';
+import 'models.dart';
+import 'rng.dart';
+import 'state.dart';
+
+class RuleViolation implements Exception {
+  RuleViolation(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// The Hexhaven rules engine: pure, deterministic, no Flutter imports.
+class Engine {
+  /// Starts a new game. [seed] fixes the board, and all dice rolls after it.
+  static GameState newGame({required List<String> names, required int seed}) {
+    if (names.length < 2 || names.length > 4) {
+      throw RuleViolation('Hexhaven needs 2 to 4 players');
+    }
+    final board = Board.generate(seed);
+    final wastes = board.tiles.firstWhere((t) => t.terrain == Terrain.wastes).id;
+    return GameState(
+      board: board,
+      players: [for (var i = 0; i < names.length; i++) Player(name: names[i], color: i)],
+      rngState: Rng(seed ^ 0x5EED).state,
+      stormTile: wastes,
+    )..log.add('A new island rises. ${names.first} places first.');
+  }
+
+  /// Player index whose turn it is in setup step [t] (snake order).
+  static int setupPlayer(int t, int n) => t < n ? t : 2 * n - 1 - t;
+
+  /// Applies [a] to a copy of [s] and returns it. Throws [RuleViolation].
+  static GameState apply(GameState s, GameAction a) {
+    if (s.phase == Phase.finished) throw RuleViolation('The game is over');
+    final n = s.copy();
+    switch (a) {
+      case AcceptTrade():
+        _accept(n, a);
+      case _:
+        if (a.player != n.current) throw RuleViolation('Not your turn');
+        switch (a) {
+          case PlaceHamlet():
+            n.phase == Phase.setup ? _setupHamlet(n, a.vertex) : _buildHamlet(n, a.vertex);
+          case PlacePath():
+            n.phase == Phase.setup ? _setupPath(n, a.edge) : _buildPath(n, a.edge);
+          case UpgradeKeep():
+            _upgrade(n, a.vertex);
+          case RollDice():
+            _roll(n);
+          case MoveStorm():
+            _storm(n, a.tile, a.victim);
+          case BankTrade():
+            _bank(n, a.give, a.get);
+          case OfferTrade():
+            _offer(n, a.give, a.want);
+          case CancelTrade():
+            if (n.offer == null) throw RuleViolation('No open offer');
+            n.offer = null;
+          case EndTurn():
+            _endTurn(n);
+          case AcceptTrade():
+            break; // handled above
+        }
+    }
+    _checkVictory(n);
+    n.version++;
+    if (n.log.length > 60) n.log.removeRange(0, n.log.length - 60);
+    return n;
+  }
+
+  /// Returns null if [a] is legal in [s], otherwise the reason it is not.
+  static String? check(GameState s, GameAction a) {
+    try {
+      apply(s, a);
+      return null;
+    } on RuleViolation catch (e) {
+      return e.message;
+    }
+  }
+
+  // ---------------------------------------------------------------- queries
+
+  static int points(GameState s, int player) {
+    var p = 0;
+    for (final b in s.buildings.values) {
+      if (b.owner == player) p += b.isKeep ? Rules.keepPoints : Rules.hamletPoints;
+    }
+    if (s.longestPathHolder == player) p += Rules.longestPathPoints;
+    return p;
+  }
+
+  static int bankRate(GameState s, int player) =>
+      s.buildings.values.any((b) => b.owner == player && b.isKeep) ? Rules.keepBankRate : Rules.bankRate;
+
+  static bool hamletSpotFree(GameState s, int v) =>
+      !s.buildings.containsKey(v) && s.board.vertices[v].neighbors.every((u) => !s.buildings.containsKey(u));
+
+  static List<int> legalHamletSpots(GameState s, int player) => [
+        for (final v in s.board.vertices)
+          if (s.phase == Phase.setup
+              ? _setupNeedsHamlet(s) && hamletSpotFree(s, v.id)
+              : hamletSpotFree(s, v.id) && v.edges.any((e) => s.paths[e] == player))
+            v.id,
+      ];
+
+  static List<int> legalPathSpots(GameState s, int player) {
+    if (s.phase == Phase.setup) {
+      final v = s.setupPendingVertex;
+      if (v == null) return const [];
+      return [for (final e in s.board.vertices[v].edges) if (!s.paths.containsKey(e)) e];
+    }
+    return [for (final e in s.board.edges) if (_pathConnects(s, player, e.id)) e.id];
+  }
+
+  static List<int> legalKeepSpots(GameState s, int player) => [
+        for (final e in s.buildings.entries)
+          if (e.value.owner == player && !e.value.isKeep) e.key,
+      ];
+
+  static List<int> stormVictims(GameState s, int tile, int thief) {
+    final out = <int>{};
+    for (final v in s.board.tileCorners[tile]) {
+      final b = s.buildings[v];
+      if (b != null && b.owner != thief && bagTotal(s.players[b.owner].hand) > 0) out.add(b.owner);
+    }
+    return out.toList()..sort();
+  }
+
+  static int longestPathLength(GameState s, int player) {
+    final mine = [for (final e in s.paths.entries) if (e.value == player) e.key];
+    var best = 0;
+    final used = <int>{};
+    int walk(int v) {
+      var longest = 0;
+      final b = s.buildings[v];
+      final blocked = b != null && b.owner != player;
+      for (final e in s.board.vertices[v].edges) {
+        if (s.paths[e] != player || used.contains(e)) continue;
+        if (blocked && used.isNotEmpty) continue;
+        used.add(e);
+        final len = 1 + walk(s.board.edges[e].other(v));
+        used.remove(e);
+        if (len > longest) longest = len;
+      }
+      return longest;
+    }
+
+    for (final e in mine) {
+      for (final v in [s.board.edges[e].a, s.board.edges[e].b]) {
+        final len = walk(v);
+        if (len > best) best = len;
+      }
+    }
+    return best;
+  }
+
+  // ------------------------------------------------------------------ setup
+
+  static bool _setupNeedsHamlet(GameState s) => s.setupPendingVertex == null;
+
+  static void _setupHamlet(GameState s, int v) {
+    if (!_setupNeedsHamlet(s)) throw RuleViolation('Place a path next to your new hamlet');
+    _checkVertex(s, v);
+    if (!hamletSpotFree(s, v)) throw RuleViolation('Too close to another building');
+    s.buildings[v] = Building(s.current);
+    s.setupPendingVertex = v;
+    // Second-round hamlets start the player off with one of each neighboring yield.
+    if (s.setupTurn >= s.players.length) {
+      for (final t in s.board.vertices[v].tiles) {
+        final r = s.board.tiles[t].terrain.produces;
+        if (r != null) s.currentPlayer.hand[r] = s.currentPlayer.hand[r]! + 1;
+      }
+    }
+    s.log.add('${s.currentPlayer.name} founded a hamlet.');
+  }
+
+  static void _setupPath(GameState s, int e) {
+    final v = s.setupPendingVertex;
+    if (v == null) throw RuleViolation('Place a hamlet first');
+    _checkEdge(s, e);
+    final edge = s.board.edges[e];
+    if (edge.a != v && edge.b != v) throw RuleViolation('The path must touch your new hamlet');
+    if (s.paths.containsKey(e)) throw RuleViolation('There is already a path here');
+    s.paths[e] = s.current;
+    s.setupPendingVertex = null;
+    s.setupTurn++;
+    final total = 2 * s.players.length;
+    if (s.setupTurn >= total) {
+      s.phase = Phase.roll;
+      s.current = 0;
+      s.log.add('The island is settled. ${s.currentPlayer.name} rolls first.');
+    } else {
+      s.current = setupPlayer(s.setupTurn, s.players.length);
+    }
+  }
+
+  // --------------------------------------------------------------- building
+
+  static void _requireMain(GameState s) {
+    if (s.phase == Phase.roll) throw RuleViolation('Roll the dice first');
+    if (s.phase == Phase.storm) throw RuleViolation('Move the storm first');
+    if (s.phase != Phase.main) throw RuleViolation('You cannot do that now');
+  }
+
+  static void _pay(GameState s, ResourceBag cost) {
+    final hand = s.currentPlayer.hand;
+    if (!bagCovers(hand, cost)) throw RuleViolation('Not enough resources');
+    for (final e in cost.entries) {
+      hand[e.key] = hand[e.key]! - e.value;
+    }
+  }
+
+  static void _buildHamlet(GameState s, int v) {
+    _requireMain(s);
+    _checkVertex(s, v);
+    if (!hamletSpotFree(s, v)) throw RuleViolation('Too close to another building');
+    if (!s.board.vertices[v].edges.any((e) => s.paths[e] == s.current)) {
+      throw RuleViolation('A hamlet must sit on one of your paths');
+    }
+    final count = s.buildings.values.where((b) => b.owner == s.current && !b.isKeep).length;
+    if (count >= Rules.maxHamlets) throw RuleViolation('No hamlets left');
+    _pay(s, Rules.hamletCost);
+    s.buildings[v] = Building(s.current);
+    s.log.add('${s.currentPlayer.name} founded a hamlet.');
+    _updateLongestPath(s);
+  }
+
+  static bool _pathConnects(GameState s, int player, int e) {
+    if (s.paths.containsKey(e)) return false;
+    final edge = s.board.edges[e];
+    for (final v in [edge.a, edge.b]) {
+      final b = s.buildings[v];
+      if (b != null) {
+        if (b.owner == player) return true;
+        continue; // an opponent's building cuts the path
+      }
+      if (s.board.vertices[v].edges.any((o) => o != e && s.paths[o] == player)) return true;
+    }
+    return false;
+  }
+
+  static void _buildPath(GameState s, int e) {
+    _requireMain(s);
+    _checkEdge(s, e);
+    if (s.paths.containsKey(e)) throw RuleViolation('There is already a path here');
+    if (!_pathConnects(s, s.current, e)) throw RuleViolation('A path must connect to your network');
+    if (s.paths.values.where((o) => o == s.current).length >= Rules.maxPaths) {
+      throw RuleViolation('No paths left');
+    }
+    _pay(s, Rules.pathCost);
+    s.paths[e] = s.current;
+    s.log.add('${s.currentPlayer.name} built a path.');
+    _updateLongestPath(s);
+  }
+
+  static void _upgrade(GameState s, int v) {
+    _requireMain(s);
+    final b = s.buildings[v];
+    if (b == null || b.owner != s.current || b.isKeep) throw RuleViolation('Pick one of your hamlets');
+    if (s.buildings.values.where((x) => x.owner == s.current && x.isKeep).length >= Rules.maxKeeps) {
+      throw RuleViolation('No keeps left');
+    }
+    _pay(s, Rules.keepCost);
+    s.buildings[v] = Building(s.current, isKeep: true);
+    s.log.add('${s.currentPlayer.name} raised a keep.');
+  }
+
+  static void _updateLongestPath(GameState s) {
+    final lengths = [for (var p = 0; p < s.players.length; p++) longestPathLength(s, p)];
+    final holder = s.longestPathHolder;
+    final best = lengths.reduce((a, b) => a > b ? a : b);
+    if (holder != null && lengths[holder] == best && best >= Rules.longestPathMinimum) return;
+    final leaders = [for (var p = 0; p < lengths.length; p++) if (lengths[p] == best) p];
+    final next = best >= Rules.longestPathMinimum && leaders.length == 1 ? leaders.first : null;
+    if (next != holder) {
+      s.longestPathHolder = next;
+      if (next != null) s.log.add('${s.players[next].name} now has the Longest Path ($best).');
+    }
+  }
+
+  // ------------------------------------------------------------ dice, storm
+
+  static void _roll(GameState s) {
+    if (s.phase != Phase.roll) throw RuleViolation('You already rolled');
+    final rng = Rng(0)..state = s.rngState;
+    final d1 = rng.nextInt(6) + 1, d2 = rng.nextInt(6) + 1;
+    s.rngState = rng.state;
+    s.lastRoll = (d1, d2);
+    final sum = d1 + d2;
+    s.log.add('${s.currentPlayer.name} rolled $sum.');
+    if (sum == 7) {
+      _stormDiscards(s);
+      s.phase = Phase.storm;
+      return;
+    }
+    for (final t in s.board.tiles) {
+      if (t.token != sum || t.id == s.stormTile) continue;
+      final r = t.terrain.produces!;
+      for (final v in s.board.tileCorners[t.id]) {
+        final b = s.buildings[v];
+        if (b == null) continue;
+        final hand = s.players[b.owner].hand;
+        hand[r] = hand[r]! + (b.isKeep ? 2 : 1);
+      }
+    }
+    s.phase = Phase.main;
+  }
+
+  /// Hexhaven twist: players over the hand limit lose half their cards,
+  /// taken automatically from whatever they hold the most of.
+  static void _stormDiscards(GameState s) {
+    for (final p in s.players) {
+      final total = bagTotal(p.hand);
+      if (total <= Rules.stormHandLimit) continue;
+      var lose = total ~/ 2;
+      while (lose-- > 0) {
+        final r = Resource.values.reduce((a, b) => p.hand[b]! > p.hand[a]! ? b : a);
+        p.hand[r] = p.hand[r]! - 1;
+      }
+      s.log.add('The storm scattered half of ${p.name}\'s cards.');
+    }
+  }
+
+  static void _storm(GameState s, int tile, int? victim) {
+    if (s.phase != Phase.storm) throw RuleViolation('There is no storm to move');
+    if (tile < 0 || tile >= s.board.tiles.length) throw RuleViolation('No such tile');
+    if (tile == s.stormTile) throw RuleViolation('The storm must move to a new tile');
+    final victims = stormVictims(s, tile, s.current);
+    if (victim == null && victims.isNotEmpty) throw RuleViolation('Choose who to raid');
+    if (victim != null && !victims.contains(victim)) throw RuleViolation('That player cannot be raided');
+    s.stormTile = tile;
+    if (victim != null) {
+      final rng = Rng(0)..state = s.rngState;
+      final hand = s.players[victim].hand;
+      var pick = rng.nextInt(bagTotal(hand));
+      s.rngState = rng.state;
+      for (final r in Resource.values) {
+        if (pick < hand[r]!) {
+          hand[r] = hand[r]! - 1;
+          s.currentPlayer.hand[r] = s.currentPlayer.hand[r]! + 1;
+          break;
+        }
+        pick -= hand[r]!;
+      }
+      s.log.add('${s.currentPlayer.name} raided ${s.players[victim].name}.');
+    }
+    s.phase = Phase.main;
+  }
+
+  // ---------------------------------------------------------------- trading
+
+  static void _bank(GameState s, Resource give, Resource get) {
+    _requireMain(s);
+    if (give == get) throw RuleViolation('Pick two different resources');
+    final rate = bankRate(s, s.current);
+    _pay(s, {give: rate});
+    s.currentPlayer.hand[get] = s.currentPlayer.hand[get]! + 1;
+    s.log.add('${s.currentPlayer.name} traded $rate ${give.label} for 1 ${get.label}.');
+  }
+
+  static void _offer(GameState s, ResourceBag give, ResourceBag want) {
+    _requireMain(s);
+    if (bagTotal(give) == 0 || bagTotal(want) == 0) throw RuleViolation('A trade needs both sides');
+    if (!bagCovers(s.currentPlayer.hand, give)) throw RuleViolation('You do not have those cards');
+    s.offer = TradeOffer(from: s.current, give: Map.of(give), want: Map.of(want));
+    s.log.add('${s.currentPlayer.name} offered a trade.');
+  }
+
+  static void _accept(GameState s, AcceptTrade a) {
+    final o = s.offer;
+    if (o == null) throw RuleViolation('No open offer');
+    if (a.player == o.from) throw RuleViolation('You cannot accept your own offer');
+    if (a.player < 0 || a.player >= s.players.length) throw RuleViolation('Unknown player');
+    final taker = s.players[a.player].hand, maker = s.players[o.from].hand;
+    if (!bagCovers(taker, o.want)) throw RuleViolation('You do not have what they want');
+    if (!bagCovers(maker, o.give)) throw RuleViolation('The offer is no longer valid');
+    for (final r in Resource.values) {
+      maker[r] = maker[r]! - o.give[r]! + o.want[r]!;
+      taker[r] = taker[r]! + o.give[r]! - o.want[r]!;
+    }
+    s.offer = null;
+    s.log.add('${s.players[a.player].name} traded with ${s.players[o.from].name}.');
+  }
+
+  // ------------------------------------------------------------------- turn
+
+  static void _endTurn(GameState s) {
+    _requireMain(s);
+    s.offer = null;
+    s.current = (s.current + 1) % s.players.length;
+    s.phase = Phase.roll;
+    s.turn++;
+  }
+
+  static void _checkVictory(GameState s) {
+    if (s.phase == Phase.setup || s.phase == Phase.finished) return;
+    if (points(s, s.current) >= Rules.victoryPoints) {
+      s.winner = s.current;
+      s.phase = Phase.finished;
+      s.log.add('${s.currentPlayer.name} wins Hexhaven!');
+    }
+  }
+
+  static void _checkVertex(GameState s, int v) {
+    if (v < 0 || v >= s.board.vertices.length) throw RuleViolation('No such corner');
+  }
+
+  static void _checkEdge(GameState s, int e) {
+    if (e < 0 || e >= s.board.edges.length) throw RuleViolation('No such side');
+  }
+}
