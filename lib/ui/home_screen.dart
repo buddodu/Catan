@@ -399,12 +399,14 @@ class RulesSheet extends StatelessWidget {
           ),
           h('The storm'),
           p(
-            'A roll of 7 brings the storm. Anyone holding more than ${Rules.stormHandLimit} cards loses half of them, starting with what they hold most. '
+            'A roll of 7 brings the storm. Anyone holding more than ${Rules.stormHandLimit} cards chooses half of them to discard. '
             'The roller moves the storm onto any tile, which stops that tile from producing, and raids a card from a player with a building there.',
           ),
           h('Trading'),
           p(
-            'The harbor trades ${Rules.bankRate} of one resource for 1 of another, or ${Rules.keepBankRate} for 1 once you own a keep. With other players you can trade any cards for any cards. On your turn, offer a deal to one player or to everyone. While someone else is taking their turn, you can offer them a deal or counter theirs.',
+            'The bank trades ${Rules.bankRate} of one resource for 1 of another. Build on a harbor along the coast to trade at 3:1, or 2:1 for the harbor\'s resource. '
+            'The bank holds ${Rules.bankSupply} of each resource. If it cannot pay everyone owed a resource on a roll, nobody gets that resource. '
+            'With other players you can trade any cards for any cards. On your turn, offer a deal to one player or to everyone. While someone else is taking their turn, you can offer them a deal or counter theirs.',
           ),
           const SizedBox(height: 12),
           Wrap(

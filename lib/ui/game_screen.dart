@@ -278,6 +278,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
               ],
             ),
             if (_handoffPending) _handoff(s),
+            if (!_handoffPending && s.phase == Phase.discard)
+              for (final p in s.pendingDiscards.keys)
+                if (c.localSeats.contains(p)) ...[
+                  _DiscardOverlay(key: ValueKey('discard-$p-${s.version}'), state: s, seat: p, controller: c),
+                ],
           ],
         ),
       ),
@@ -354,6 +359,102 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       ),
     );
   }
+}
+
+/// Full-screen prompt for a player who must discard after a 7.
+class _DiscardOverlay extends StatefulWidget {
+  const _DiscardOverlay({super.key, required this.state, required this.seat, required this.controller});
+  final GameState state;
+  final int seat;
+  final GameController controller;
+
+  @override
+  State<_DiscardOverlay> createState() => _DiscardOverlayState();
+}
+
+class _DiscardOverlayState extends State<_DiscardOverlay> {
+  final ResourceBag _pick = emptyBag();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.state.players[widget.seat];
+    final owe = widget.state.pendingDiscards[widget.seat]!;
+    final chosen = bagTotal(_pick);
+    return Positioned.fill(
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            color: Palette.night.withValues(alpha: 0.6),
+            alignment: Alignment.center,
+            child: Container(
+              margin: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+              decoration: parchmentPanel(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.thunderstorm_rounded, size: 44, color: Palette.seaDeep),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PlayerDot(color: Palette.players[p.color], size: 22),
+                      const SizedBox(width: 8),
+                      Text(p.name, style: Theme.of(context).textTheme.titleLarge),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'The storm hits! Choose $owe cards to lose.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      for (final r in Resource.values)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: Column(
+                              children: [
+                                LayoutBuilder(
+                                  builder: (_, box) => ResourceCard(resource: r, count: p.hand[r]! - _pick[r]!, width: box.maxWidth),
+                                ),
+                                const SizedBox(height: 6),
+                                _mini(Icons.remove_rounded, _pick[r]! > 0 ? () => setState(() => _pick[r] = _pick[r]! - 1) : null),
+                                Text(
+                                  '-${_pick[r]}',
+                                  style: const TextStyle(fontFamily: display, fontWeight: FontWeight.w800, fontSize: 16),
+                                ),
+                                _mini(
+                                  Icons.add_rounded,
+                                  _pick[r]! < p.hand[r]! && chosen < owe ? () => setState(() => _pick[r] = _pick[r]! + 1) : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                    onPressed: chosen == owe ? () => widget.controller.submit(DiscardCards(widget.seat, Map.of(_pick))) : null,
+                    child: Text(chosen == owe ? 'Discard $owe cards' : 'Pick ${owe - chosen} more'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _mini(IconData icon, VoidCallback? onTap) =>
+      IconButton.filledTonal(visualDensity: VisualDensity.compact, iconSize: 18, onPressed: onTap, icon: Icon(icon));
 }
 
 class _PlayersBar extends StatelessWidget {
@@ -501,6 +602,10 @@ class _ControlPanel extends StatelessWidget {
     final s = state;
     final name = s.currentPlayer.name;
     if (s.phase == Phase.finished) return '${s.players[s.winner!].name} won!';
+    if (s.phase == Phase.discard) {
+      final who = [for (final p in s.pendingDiscards.keys) s.players[p].name];
+      return 'Storm! Waiting for ${who.join(', ')} to discard';
+    }
     if (!myTurn) {
       return switch (s.phase) {
         Phase.setup => '$name is settling…',
@@ -512,6 +617,7 @@ class _ControlPanel extends StatelessWidget {
     return switch (s.phase) {
       Phase.setup => s.setupPendingVertex == null ? 'Found a hamlet on a glowing corner' : 'Lay a path from your new hamlet',
       Phase.roll => 'Your turn, $name',
+      Phase.discard => '',
       Phase.storm when s.stormReturn != null => 'Warden! Tap a tile to send the storm',
       Phase.storm => 'Storm! Tap a tile to send it there',
       Phase.main => switch (mode) {

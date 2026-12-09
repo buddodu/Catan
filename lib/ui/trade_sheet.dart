@@ -198,35 +198,39 @@ class _TradeSheetState extends State<_TradeSheet> {
   }
 
   List<Widget> _harbor(BuildContext context) {
-    final rate = Engine.bankRate(s, seat);
-    final canBank = _bankGive != null && _bankGet != null && _bankGive != _bankGet && hand[_bankGive]! >= rate;
+    int rate(Resource r) => Engine.bankRate(s, seat, r);
+    final supply = Engine.bank(s);
+    final give = _bankGive;
+    final canBank = give != null && _bankGet != null && give != _bankGet && hand[give]! >= rate(give) && supply[_bankGet]! > 0;
+    final owned = {
+      for (final h in s.board.harbors)
+        if ([s.board.edges[h.edge].a, s.board.edges[h.edge].b].any((v) => s.buildings[v]?.owner == seat)) h.resource?.label ?? '3:1 any',
+    };
     return [
       Row(
         children: [
           const Icon(Icons.sailing_rounded, color: Palette.sea),
           const SizedBox(width: 8),
-          Text('The harbor', style: Theme.of(context).textTheme.titleLarge),
-          const Spacer(),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: Palette.sea, borderRadius: BorderRadius.circular(12)),
-            child: Text(
-              '$rate : 1',
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
-            ),
-          ),
+          Text('Trade with the bank', style: Theme.of(context).textTheme.titleLarge),
         ],
       ),
       Text(
-        rate == Rules.keepBankRate ? 'Your keep earns you the merchant rate.' : 'Own a keep to trade at ${Rules.keepBankRate} : 1.',
+        owned.isEmpty
+            ? 'Build next to a harbor on the coast for better rates (3:1, or 2:1 for its resource).'
+            : 'Your harbors: ${owned.join(', ')}.',
         style: TextStyle(color: Palette.ink.withValues(alpha: 0.6), fontSize: 13),
       ),
       const SizedBox(height: 12),
-      _label('Give $rate'),
-      _picker(_bankGive, (r) => setState(() => _bankGive = r), enabled: (r) => hand[r]! >= rate),
+      _label(give == null ? 'Give' : 'Give ${rate(give)}'),
+      _picker(_bankGive, (r) => setState(() => _bankGive = r), enabled: (r) => hand[r]! >= rate(r), caption: (r) => '${rate(r)} : 1'),
       const SizedBox(height: 8),
       _label('Receive 1'),
-      _picker(_bankGet, (r) => setState(() => _bankGet = r), enabled: (r) => r != _bankGive),
+      _picker(
+        _bankGet,
+        (r) => setState(() => _bankGet = r),
+        enabled: (r) => r != _bankGive && supply[r]! > 0,
+        caption: (r) => supply[r]! > 0 ? '${supply[r]} left' : 'sold out',
+      ),
       const SizedBox(height: 12),
       FilledButton(
         onPressed: canBank
@@ -235,7 +239,7 @@ class _TradeSheetState extends State<_TradeSheet> {
                 Navigator.pop(context);
               }
             : null,
-        child: const Text('Trade with the harbor'),
+        child: Text(give == null ? 'Trade with the bank' : 'Trade ${rate(give)} ${give.label} for 1'),
       ),
     ];
   }
@@ -248,14 +252,25 @@ class _TradeSheetState extends State<_TradeSheet> {
     ),
   );
 
-  Widget _picker(Resource? selected, ValueChanged<Resource> onPick, {required bool Function(Resource) enabled}) {
+  Widget _picker(
+    Resource? selected,
+    ValueChanged<Resource> onPick, {
+    required bool Function(Resource) enabled,
+    String Function(Resource)? caption,
+  }) {
     return Row(
       children: [
         for (final r in Resource.values)
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: _Tile(resource: r, selected: selected == r, enabled: enabled(r), onTap: () => onPick(r), caption: r.label),
+              child: _Tile(
+                resource: r,
+                selected: selected == r,
+                enabled: enabled(r),
+                onTap: () => onPick(r),
+                caption: caption?.call(r) ?? r.label,
+              ),
             ),
           ),
       ],

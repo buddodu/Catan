@@ -1,5 +1,21 @@
+import 'dart:math' as math;
+
 import 'models.dart';
 import 'rng.dart';
+
+/// A coastal port. [resource] null means any resource at 3:1; otherwise
+/// that resource trades at 2:1. Usable by anyone with a building on [edge].
+class Harbor {
+  const Harbor(this.edge, this.resource);
+  final int edge;
+  final Resource? resource;
+
+  int get rate => resource == null ? 3 : 2;
+
+  Map<String, dynamic> toJson() => {'e': edge, 'r': resource?.name};
+  factory Harbor.fromJson(Map<String, dynamic> j) =>
+      Harbor(j['e'] as int, j['r'] == null ? null : Resource.values.byName(j['r'] as String));
+}
 
 /// A pointy-top hex tile in axial coordinates.
 class Tile {
@@ -50,6 +66,7 @@ class Board {
   }
 
   final List<Tile> tiles;
+  final List<Harbor> harbors = [];
   final List<Vertex> vertices = [];
   final List<Edge> edges = [];
 
@@ -110,13 +127,51 @@ class Board {
     return null;
   }
 
+  /// Harbors a building on vertex [v] can use.
+  Iterable<Harbor> harborsAt(int v) => harbors.where((h) => edges[h.edge].a == v || edges[h.edge].b == v);
+
+  /// Sides of the island that face the sea, in order around the coast.
+  List<int> coastalEdges() {
+    final count = <int, int>{};
+    for (final corners in tileCorners) {
+      for (var i = 0; i < 6; i++) {
+        final e = edgeBetween(corners[i], corners[(i + 1) % 6])!;
+        count[e] = (count[e] ?? 0) + 1;
+      }
+    }
+    final coast = [
+      for (final e in count.entries)
+        if (e.value == 1) e.key,
+    ];
+    double angle(int e) {
+      final a = vertices[edges[e].a], b = vertices[edges[e].b];
+      return math.atan2((a.y + b.y) / 2, (a.x + b.x) * math.sqrt(3) / 2);
+    }
+
+    coast.sort((x, y) => angle(x).compareTo(angle(y)));
+    return coast;
+  }
+
+  /// Places 9 evenly spaced harbors: four 3:1 and one 2:1 per resource.
+  void _placeHarbors(Rng rng) {
+    final coast = coastalEdges();
+    final kinds = <Resource?>[null, null, null, null, ...Resource.values];
+    rng.shuffle(kinds);
+    final offset = rng.nextInt(coast.length);
+    for (var i = 0; i < kinds.length; i++) {
+      final idx = (offset + (i * coast.length / kinds.length).round()) % coast.length;
+      harbors.add(Harbor(coast[idx], kinds[i]));
+    }
+  }
+
   Map<String, dynamic> toJson() => {
     'tiles': [for (final t in tiles) t.toJson()],
+    'harbors': [for (final h in harbors) h.toJson()],
   };
 
   factory Board.fromJson(Map<String, dynamic> j) {
     final list = (j['tiles'] as List).cast<Map<String, dynamic>>();
-    return Board._([
+    final board = Board._([
       for (var i = 0; i < list.length; i++)
         Tile(
           id: i,
@@ -126,6 +181,10 @@ class Board {
           token: list[i]['n'] as int?,
         ),
     ]);
+    for (final h in (j['harbors'] as List? ?? const [])) {
+      board.harbors.add(Harbor.fromJson((h as Map).cast<String, dynamic>()));
+    }
+    return board;
   }
 
   /// Generates the standard 19-tile Hexhaven island from a seed.
@@ -172,7 +231,7 @@ class Board {
           tiles.add(Tile(id: i, q: q, r: r, terrain: t[ti++], token: n[ni++]));
         }
       }
-      if (_hotNumbersApart(tiles)) return Board._(tiles);
+      if (_hotNumbersApart(tiles)) return Board._(tiles).._placeHarbors(rng);
     }
     throw StateError('Could not generate a board');
   }

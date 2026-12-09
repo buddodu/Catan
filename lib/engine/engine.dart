@@ -49,6 +49,8 @@ class Engine {
         _offer(n, a);
       case CancelTrade():
         _cancel(n, a);
+      case DiscardCards():
+        _discard(n, a);
       case _:
         if (a.player != n.current) throw RuleViolation('Not your turn');
         switch (a) {
@@ -70,7 +72,7 @@ class Engine {
             _play(n, a);
           case EndTurn():
             _endTurn(n);
-          case AcceptTrade() || OfferTrade() || CancelTrade():
+          case AcceptTrade() || OfferTrade() || CancelTrade() || DiscardCards():
             break; // handled above: other players may act on trades
         }
     }
@@ -111,8 +113,22 @@ class Engine {
       if (check(s, PlayCharter(player, c, first: Resource.timber, second: Resource.timber)) == null) c,
   ];
 
-  static int bankRate(GameState s, int player) =>
-      s.buildings.values.any((b) => b.owner == player && b.isKeep) ? Rules.keepBankRate : Rules.bankRate;
+  /// How many [give] cards [player] pays the bank for one card.
+  static int bankRate(GameState s, int player, Resource give) {
+    var rate = Rules.bankRate;
+    for (final h in s.board.harbors) {
+      final e = s.board.edges[h.edge];
+      final owns = s.buildings[e.a]?.owner == player || s.buildings[e.b]?.owner == player;
+      if (!owns || (h.resource != null && h.resource != give)) continue;
+      if (h.rate < rate) rate = h.rate;
+    }
+    return rate;
+  }
+
+  /// Cards left in the bank: the supply minus everything in players' hands.
+  static ResourceBag bank(GameState s) => {
+    for (final r in Resource.values) r: Rules.bankSupply - s.players.fold<int>(0, (sum, p) => sum + p.hand[r]!),
+  };
 
   static bool hamletSpotFree(GameState s, int v) =>
       !s.buildings.containsKey(v) && s.board.vertices[v].neighbors.every((u) => !s.buildings.containsKey(u));
@@ -327,36 +343,59 @@ class Engine {
     final sum = d1 + d2;
     s.log.add('${s.currentPlayer.name} rolled $sum.');
     if (sum == 7) {
-      _stormDiscards(s);
-      s.phase = Phase.storm;
+      for (var i = 0; i < s.players.length; i++) {
+        final total = bagTotal(s.players[i].hand);
+        if (total > Rules.stormHandLimit) s.pendingDiscards[i] = total ~/ 2;
+      }
+      s.phase = s.pendingDiscards.isEmpty ? Phase.storm : Phase.discard;
       return;
     }
+    // Work out what everyone is owed, then pay from the bank.
+    final owed = {for (final r in Resource.values) r: <int, int>{}};
     for (final t in s.board.tiles) {
       if (t.token != sum || t.id == s.stormTile) continue;
       final r = t.terrain.produces!;
       for (final v in s.board.tileCorners[t.id]) {
         final b = s.buildings[v];
         if (b == null) continue;
-        final hand = s.players[b.owner].hand;
-        hand[r] = hand[r]! + (b.isKeep ? 2 : 1);
+        owed[r]![b.owner] = (owed[r]![b.owner] ?? 0) + (b.isKeep ? 2 : 1);
+      }
+    }
+    final supply = bank(s);
+    for (final r in Resource.values) {
+      final claims = owed[r]!;
+      if (claims.isEmpty) continue;
+      final total = claims.values.fold(0, (a, b) => a + b);
+      if (total > supply[r]!) {
+        // The bank ran short: a single claimant takes what is left, otherwise nobody is paid.
+        if (claims.length == 1 && supply[r]! > 0) {
+          final p = claims.keys.first;
+          s.players[p].hand[r] = s.players[p].hand[r]! + supply[r]!;
+        }
+        s.log.add('The bank ran short of ${r.label}.');
+        continue;
+      }
+      for (final e in claims.entries) {
+        s.players[e.key].hand[r] = s.players[e.key].hand[r]! + e.value;
       }
     }
     s.phase = Phase.main;
   }
 
-  /// Hexhaven twist: players over the hand limit lose half their cards,
-  /// taken automatically from whatever they hold the most of.
-  static void _stormDiscards(GameState s) {
-    for (final p in s.players) {
-      final total = bagTotal(p.hand);
-      if (total <= Rules.stormHandLimit) continue;
-      var lose = total ~/ 2;
-      while (lose-- > 0) {
-        final r = Resource.values.reduce((a, b) => p.hand[b]! > p.hand[a]! ? b : a);
-        p.hand[r] = p.hand[r]! - 1;
-      }
-      s.log.add('The storm scattered half of ${p.name}\'s cards.');
+  static void _discard(GameState s, DiscardCards a) {
+    if (s.phase != Phase.discard) throw RuleViolation('Nothing to discard now');
+    final owe = s.pendingDiscards[a.player];
+    if (owe == null) throw RuleViolation('You do not need to discard');
+    final hand = s.players[a.player].hand;
+    if (Resource.values.any((r) => (a.cards[r] ?? 0) < 0)) throw RuleViolation('Card counts cannot be negative');
+    if (bagTotal(a.cards) != owe) throw RuleViolation('Discard exactly $owe cards');
+    if (!bagCovers(hand, a.cards)) throw RuleViolation('You do not have those cards');
+    for (final r in Resource.values) {
+      hand[r] = hand[r]! - (a.cards[r] ?? 0);
     }
+    s.pendingDiscards.remove(a.player);
+    s.log.add('${s.players[a.player].name} lost $owe cards to the storm.');
+    if (s.pendingDiscards.isEmpty) s.phase = Phase.storm;
   }
 
   static void _storm(GameState s, int tile, int? victim) {
@@ -421,6 +460,8 @@ class Engine {
       case Charter.harvest:
         final r1 = a.first, r2 = a.second;
         if (r1 == null || r2 == null) throw RuleViolation('Choose two resources');
+        final supply = bank(s);
+        if (supply[r1]! < (r1 == r2 ? 2 : 1) || supply[r2]! < 1) throw RuleViolation('The bank is out of that');
         p.hand[r1] = p.hand[r1]! + 1;
         p.hand[r2] = p.hand[r2]! + 1;
       case Charter.marketDay:
@@ -458,7 +499,8 @@ class Engine {
   static void _bank(GameState s, Resource give, Resource get) {
     _requireMain(s);
     if (give == get) throw RuleViolation('Pick two different resources');
-    final rate = bankRate(s, s.current);
+    if (bank(s)[get]! < 1) throw RuleViolation('The bank is out of ${get.label}');
+    final rate = bankRate(s, s.current, give);
     _pay(s, {give: rate});
     s.currentPlayer.hand[get] = s.currentPlayer.hand[get]! + 1;
     s.log.add('${s.currentPlayer.name} traded $rate ${give.label} for 1 ${get.label}.');

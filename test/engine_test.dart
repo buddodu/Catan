@@ -101,7 +101,6 @@ void main() {
       final keepAt = Engine.legalKeepSpots(s, 0).first;
       s = Engine.apply(s, UpgradeKeep(0, keepAt));
       expect(s.buildings[keepAt]!.isKeep, isTrue);
-      expect(Engine.bankRate(s, 0), Rules.keepBankRate);
       final orphan = s.board.edges.firstWhere((e) => !Engine.legalPathSpots(s, 0).contains(e.id) && !s.paths.containsKey(e.id));
       expect(Engine.check(s, PlacePath(0, orphan.id)), 'A path must connect to your network');
     });
@@ -285,21 +284,112 @@ void main() {
       });
     });
 
-    test('storm discards hoards above the limit', () {
-      var s = playSetup(Engine.newGame(names: ['A', 'B'], seed: 2));
-      // Find a seed state whose next roll is 7 by trying successive rng states.
+    GameState rollSeven(GameState s) {
       for (var i = 0; i < 500; i++) {
-        final t = s.copy()..rngState = i;
-        t.players[1].hand.addAll(bag(timber: 8, stone: 4));
-        final r = Engine.apply(t, RollDice(0));
-        if (r.phase == Phase.storm) {
-          expect(bagTotal(r.players[1].hand), 6);
-          expect(r.players[1].hand[Resource.timber], 3);
-          expect(r.players[1].hand[Resource.stone], 3);
-          return;
-        }
+        final r = Engine.apply(s.copy()..rngState = i, RollDice(s.current));
+        final roll = r.lastRoll!;
+        if (roll.$1 + roll.$2 == 7) return r;
       }
-      fail('no 7 found');
+      throw StateError('no 7 found');
+    }
+
+    test('players over the limit choose which half to discard', () {
+      var s = playSetup(Engine.newGame(names: ['A', 'B'], seed: 2));
+      s.players[1].hand.addAll(bag(timber: 8, stone: 4));
+      s = rollSeven(s);
+      expect(s.phase, Phase.discard);
+      expect(s.pendingDiscards, {1: 6});
+      expect(Engine.check(s, DiscardCards(1, bag(timber: 5))), 'Discard exactly 6 cards');
+      expect(Engine.check(s, DiscardCards(0, bag(timber: 1))), 'You do not need to discard');
+      expect(Engine.check(s, MoveStorm(0, 0, null)), isNotNull);
+      s = Engine.apply(s, DiscardCards(1, bag(stone: 4, timber: 2)));
+      expect(s.players[1].hand[Resource.timber], 6);
+      expect(s.players[1].hand[Resource.stone], 0);
+      expect(s.phase, Phase.storm);
+    });
+
+    test('no discards needed goes straight to the storm', () {
+      final s = rollSeven(playSetup(Engine.newGame(names: ['A', 'B'], seed: 2)));
+      expect(s.phase, Phase.storm);
+    });
+
+    test('nine harbors sit on the coast, spaced apart', () {
+      for (var seed = 0; seed < 50; seed++) {
+        final b = Board.generate(seed);
+        expect(b.harbors, hasLength(9));
+        expect(b.harbors.where((h) => h.resource == null), hasLength(4));
+        final coast = b.coastalEdges().toSet();
+        expect(coast, hasLength(30));
+        final used = <int>{};
+        for (final h in b.harbors) {
+          expect(coast.contains(h.edge), isTrue);
+          final e = b.edges[h.edge];
+          expect(used.add(e.a) && used.add(e.b), isTrue, reason: 'harbors share a corner (seed $seed)');
+        }
+        final back = Board.fromJson(jsonDecode(jsonEncode(b.toJson())) as Map<String, dynamic>);
+        expect(back.harbors.map((h) => h.toJson()), b.harbors.map((h) => h.toJson()));
+      }
+    });
+
+    test('harbors improve bank rates for their owners', () {
+      var s = mainPhase(11, ['A', 'B']);
+      final generic = s.board.harbors.firstWhere((h) => h.resource == null);
+      final special = s.board.harbors.firstWhere((h) => h.resource == Resource.grain);
+      s.buildings[s.board.edges[generic.edge].a] = const Building(0);
+      expect(Engine.bankRate(s, 0, Resource.timber), 3);
+      expect(Engine.bankRate(s, 1, Resource.timber), 4);
+      s.buildings[s.board.edges[special.edge].b] = const Building(0);
+      expect(Engine.bankRate(s, 0, Resource.grain), 2);
+      expect(Engine.bankRate(s, 0, Resource.wool), 3);
+      s.players[0].hand.addAll(bag(grain: 2, ember: 0));
+      s = Engine.apply(s, BankTrade(0, Resource.grain, Resource.ember));
+      expect(s.players[0].hand[Resource.grain], 0);
+      expect(s.players[0].hand[Resource.ember], 1);
+    });
+
+    test('the bank has 19 of each and can run short', () {
+      var s = playSetup(Engine.newGame(names: ['A', 'B'], seed: 2));
+      // Hand out nearly all the bank's cards of one resource.
+      final r = Resource.grain;
+      s.players[1].hand[r] = Rules.bankSupply - 1 - s.players[0].hand[r]!;
+      expect(Engine.bank(s)[r], 1);
+      s.players[0].hand.addAll(bag(timber: 4));
+      final s2 = Engine.apply(s.copy()..phase = Phase.main, BankTrade(0, Resource.timber, r));
+      expect(Engine.bank(s2)[r], 0);
+      expect(Engine.check(s2.copy()..players[0].hand[Resource.timber] = 4, BankTrade(0, Resource.timber, r)), 'The bank is out of Grain');
+    });
+
+    test('production is withheld when the bank cannot pay everyone', () {
+      final s = playSetup(Engine.newGame(names: ['A', 'B', 'C'], seed: 2));
+      // Find a roll whose producing tiles pay out to two or more players.
+      for (var i = 0; i < 400; i++) {
+        final t = s.copy()..rngState = i;
+        final r = Engine.apply(t, RollDice(0));
+        final sum = r.lastRoll!.$1 + r.lastRoll!.$2;
+        if (sum == 7) continue;
+        final owners = <Resource, Set<int>>{};
+        for (final tile in t.board.tiles) {
+          if (tile.token != sum || tile.id == t.stormTile) continue;
+          for (final v in t.board.tileCorners[tile.id]) {
+            final b = t.buildings[v];
+            if (b != null) (owners[tile.terrain.produces!] ??= {}).add(b.owner);
+          }
+        }
+        final contested = owners.entries.where((e) => e.value.length >= 2).map((e) => e.key).firstOrNull;
+        if (contested == null) continue;
+        // Drain the bank of that resource down to 1 card, then roll.
+        final drained = t.copy();
+        final outside = [for (var p = 0; p < 3; p++) if (!owners[contested]!.contains(p)) p];
+        final holder = outside.isEmpty ? owners[contested]!.first : outside.first;
+        drained.players[holder].hand[contested] = drained.players[holder].hand[contested]! + Engine.bank(drained)[contested]! - 1;
+        final before = [for (final p in drained.players) p.hand[contested]!];
+        final after = Engine.apply(drained, RollDice(0));
+        for (final p in owners[contested]!) {
+          expect(after.players[p].hand[contested], before[p], reason: 'nobody should be paid $contested');
+        }
+        return;
+      }
+      fail('no contested roll found');
     });
 
     test('longest path is awarded at five and counts toward victory', () {
@@ -360,32 +450,7 @@ void main() {
 
     test('random bots can finish a game deterministically', () {
       String play(int seed) {
-        var s = Engine.newGame(names: ['A', 'B', 'C'], seed: seed);
-        s = playSetup(s);
-        for (var step = 0; step < 4000 && s.phase != Phase.finished; step++) {
-          final p = s.current;
-          if (s.phase == Phase.roll) {
-            s = Engine.apply(s, RollDice(p));
-          } else if (s.phase == Phase.storm) {
-            final tile = s.board.tiles.firstWhere(
-              (t) => t.id != s.stormTile && Engine.stormVictims(s, t.id, p).isNotEmpty,
-              orElse: () => s.board.tiles.firstWhere((t) => t.id != s.stormTile),
-            );
-            final v = Engine.stormVictims(s, tile.id, p);
-            s = Engine.apply(s, MoveStorm(p, tile.id, v.isEmpty ? null : v.first));
-          } else {
-            final tries = <GameAction>[
-              for (final v in Engine.legalKeepSpots(s, p)) UpgradeKeep(p, v),
-              for (final v in Engine.legalHamletSpots(s, p)) PlaceHamlet(p, v),
-              for (final e in Engine.legalPathSpots(s, p).take(3)) PlacePath(p, e),
-              for (final g in Resource.values)
-                for (final w in Resource.values)
-                  if (g != w) BankTrade(p, g, w),
-            ];
-            final ok = tries.where((a) => Engine.check(s, a) == null).toList();
-            s = Engine.apply(s, ok.isEmpty ? EndTurn(p) : ok[s.turn % ok.length]);
-          }
-        }
+        final s = playBots(Engine.newGame(names: ['A', 'B', 'C'], seed: seed), maxSteps: 6000);
         return jsonEncode(s.toJson());
       }
 

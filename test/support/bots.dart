@@ -26,6 +26,9 @@ GameState playBots(GameState s, {int maxSteps = 4000, bool Function(GameState)? 
     final p = s.current;
     if (s.phase == Phase.setup) {
       s = playSetup(s);
+    } else if (s.phase == Phase.discard) {
+      final p2 = s.pendingDiscards.keys.first;
+      s = Engine.apply(s, DiscardCards(p2, autoDiscard(s.players[p2].hand, s.pendingDiscards[p2]!)));
     } else if (s.phase == Phase.roll) {
       s = Engine.apply(s, RollDice(p));
     } else if (s.phase == Phase.storm) {
@@ -51,4 +54,16 @@ GameState playBots(GameState s, {int maxSteps = 4000, bool Function(GameState)? 
     }
   }
   return s;
+}
+
+/// Discards [n] cards, taking from the largest piles first.
+ResourceBag autoDiscard(ResourceBag hand, int n) {
+  final left = Map.of(hand);
+  final out = emptyBag();
+  for (var i = 0; i < n; i++) {
+    final r = Resource.values.reduce((a, b) => left[b]! > left[a]! ? b : a);
+    left[r] = left[r]! - 1;
+    out[r] = out[r]! + 1;
+  }
+  return out;
 }

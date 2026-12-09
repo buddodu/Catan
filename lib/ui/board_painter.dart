@@ -14,8 +14,8 @@ import 'theme.dart';
 class BoardLayout {
   BoardLayout(this.board, Size size) {
     // Lattice spans X in [-5, 5] and Y in [-8, 8]; leave a ring of sea.
-    final w = 10 * sqrt(3) / 2 + 0.7;
-    final h = 16 / 2 + 1.0;
+    final w = 10 * sqrt(3) / 2 + 2.2;
+    final h = 16 / 2 + 1.6;
     hex = min(size.width / w, size.height / h);
     origin = Offset(size.width / 2, size.height / 2);
   }
@@ -133,6 +133,7 @@ void paintIsland(Canvas canvas, Board b, Size size, {bool tokens = true, bool se
   for (final t in b.tiles) {
     canvas.drawPath(hexagon(l.tile(t.id), l.hex * 1.09), fill(const Color(0xFFEEDDAA)));
   }
+  _paintHarbors(canvas, b, l);
   // Drop shadow under the tiles to lift them off the sand.
   for (final t in b.tiles) {
     canvas.drawPath(hexagon(l.tile(t.id) + Offset(0, l.hex * 0.05), l.hex * 0.95), softShadow(l.hex * 0.04, alpha: 0.3));
@@ -146,6 +147,43 @@ void paintIsland(Canvas canvas, Board b, Size size, {bool tokens = true, bool se
   if (tokens) {
     for (final t in b.tiles) {
       if (t.token != null) Pieces.token(canvas, l.tile(t.id), l.hex, t.token!, label: _label);
+    }
+  }
+}
+
+/// Wooden piers from the two harbor corners out to a badge in the sea.
+void _paintHarbors(Canvas canvas, Board b, BoardLayout l) {
+  for (final h in b.harbors) {
+    final e = b.edges[h.edge];
+    final tile = b.tiles.firstWhere((t) => b.tileCorners[t.id].contains(e.a) && b.tileCorners[t.id].contains(e.b));
+    final va = l.vertex(e.a), vb = l.vertex(e.b);
+    final mid = (va + vb) / 2;
+    var out = mid - l.tile(tile.id);
+    out = out / out.distance;
+    final badge = mid + out * l.hex * 0.66;
+    for (final v in [va, vb]) {
+      final end = Offset.lerp(v, badge, 0.62)!;
+      canvas.drawLine(v + Offset(1, 2), end + Offset(1, 2), stroke(const Color(0x55000000), l.hex * 0.09));
+      canvas.drawLine(v, end, stroke(const Color(0xFF7A5230), l.hex * 0.085, cap: StrokeCap.butt));
+      // Plank lines.
+      for (var k = 1; k < 5; k++) {
+        final at = Offset.lerp(v, end, k / 5)!;
+        final n = Offset(-(end - v).dy, (end - v).dx) / (end - v).distance * l.hex * 0.045;
+        canvas.drawLine(at - n, at + n, stroke(const Color(0xFF4E321C), l.hex * 0.012));
+      }
+    }
+    final r = l.hex * 0.3;
+    canvas.drawCircle(badge + Offset(0, r * 0.12), r, softShadow(r * 0.15, alpha: 0.45));
+    canvas.drawCircle(badge, r, fill(h.resource == null ? const Color(0xFFFFF8E6) : const Color(0xFFFFF1D0)));
+    canvas.drawCircle(badge, r, stroke(const Color(0xFF7A5230), r * 0.12));
+    final label = _label('${h.rate}:1', r * 0.5, const Color(0xFF2A211B));
+    if (h.resource != null) {
+      Pieces.resourceIcon(canvas, badge - Offset(0, r * 0.22), r * 0.95, h.resource!);
+      canvas.drawParagraph(label, badge + Offset(-label.maxIntrinsicWidth / 2, r * 0.22));
+    } else {
+      final q = _label('?', r * 0.7, const Color(0xFF1C6B7E));
+      canvas.drawParagraph(q, badge - Offset(q.maxIntrinsicWidth / 2, r * 0.68));
+      canvas.drawParagraph(label, badge + Offset(-label.maxIntrinsicWidth / 2, r * 0.08));
     }
   }
 }

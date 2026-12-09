@@ -1,7 +1,7 @@
 import 'board.dart';
 import 'models.dart';
 
-enum Phase { setup, roll, storm, main, finished }
+enum Phase { setup, roll, discard, storm, main, finished }
 
 class Player {
   Player({
@@ -119,6 +119,7 @@ class GameState {
     this.freePaths = 0,
     this.stormReturn,
     this.grandWatchHolder,
+    Map<int, int>? pendingDiscards,
     this.turn = 1,
     this.version = 0,
     List<String>? log,
@@ -126,6 +127,7 @@ class GameState {
        paths = paths ?? {},
        offers = offers ?? [],
        deck = deck ?? [],
+       pendingDiscards = pendingDiscards ?? {},
        log = log ?? [];
 
   final Board board;
@@ -167,6 +169,9 @@ class GameState {
   /// Phase to return to after a Warden's storm (it may be played before rolling).
   Phase? stormReturn;
   int? grandWatchHolder;
+
+  /// After a 7: player -> how many cards they still have to discard.
+  final Map<int, int> pendingDiscards;
   int turn;
 
   /// Incremented on every applied action. Used to order network updates.
@@ -196,6 +201,7 @@ class GameState {
     freePaths: freePaths,
     stormReturn: stormReturn,
     grandWatchHolder: grandWatchHolder,
+    pendingDiscards: Map.of(pendingDiscards),
     turn: turn,
     version: version,
     log: List.of(log),
@@ -222,6 +228,7 @@ class GameState {
     'freePaths': freePaths,
     'stormReturn': stormReturn?.name,
     'grandWatch': grandWatchHolder,
+    'discards': {for (final e in pendingDiscards.entries) '${e.key}': e.value},
     'turn': turn,
     'version': version,
     'log': log,
@@ -253,6 +260,7 @@ class GameState {
       freePaths: j['freePaths'] as int,
       stormReturn: j['stormReturn'] == null ? null : Phase.values.byName(j['stormReturn'] as String),
       grandWatchHolder: j['grandWatch'] as int?,
+      pendingDiscards: {for (final e in ((j['discards'] as Map?) ?? const {}).entries) int.parse(e.key as String): e.value as int},
       turn: j['turn'] as int,
       version: j['version'] as int,
       log: (j['log'] as List).cast<String>(),

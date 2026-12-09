@@ -108,9 +108,11 @@ class Rules {
   /// Hexhaven twist: storms only bite players hoarding more than this many cards.
   static const int stormHandLimit = 9;
 
-  /// Default bank rate, and the better rate a player gets once they own a Keep.
+  /// Bank rate without a harbor. Harbors give 3:1 (any) or 2:1 (one resource).
   static const int bankRate = 4;
-  static const int keepBankRate = 3;
+
+  /// The bank holds this many of each resource; it can run out.
+  static const int bankSupply = 19;
 
   static final ResourceBag charterCost = bag(wool: 1, grain: 1, ember: 1);
   static const int grandWatchMinimum = 3;

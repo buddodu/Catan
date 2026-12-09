@@ -24,6 +24,7 @@ sealed class GameAction {
       'offer' => OfferTrade(p, b('give'), b('want'), to: j['to'] as int?),
       'accept' => AcceptTrade(p, j['id'] as int),
       'cancel' => CancelTrade(p, j['id'] as int),
+      'discard' => DiscardCards(p, b('cards')),
       'buy' => BuyCharter(p),
       'play' => PlayCharter(
         p,
@@ -122,6 +123,16 @@ class CancelTrade extends GameAction {
   String get type => 'cancel';
   @override
   Map<String, dynamic> get fields => {'id': offerId};
+}
+
+/// After a 7, a player over the hand limit picks which cards to lose.
+class DiscardCards extends GameAction {
+  const DiscardCards(super.player, this.cards);
+  final ResourceBag cards;
+  @override
+  String get type => 'discard';
+  @override
+  Map<String, dynamic> get fields => {'cards': bagToJson(cards)};
 }
 
 class BuyCharter extends GameAction {
