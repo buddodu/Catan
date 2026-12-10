@@ -33,6 +33,8 @@ sealed class GameAction {
         second: j['r2'] == null ? null : Resource.values.byName(j['r2'] as String),
       ),
       'end' => EndTurn(p),
+      'timers' => ProposeTimers(p, j['turn'] as int?, j['trade'] as int?),
+      'vote' => VoteTimers(p, j['yes'] as bool),
       final t => throw FormatException('Unknown action $t'),
     };
   }
@@ -157,4 +159,25 @@ class EndTurn extends GameAction {
   const EndTurn(super.player);
   @override
   String get type => 'end';
+}
+
+/// Suggest timer rules (null = no limit). They apply once everyone accepts.
+class ProposeTimers extends GameAction {
+  const ProposeTimers(super.player, this.turnSeconds, this.tradeSeconds);
+  final int? turnSeconds;
+  final int? tradeSeconds;
+  @override
+  String get type => 'timers';
+  @override
+  Map<String, dynamic> get fields => {'turn': turnSeconds, 'trade': tradeSeconds};
+}
+
+/// Accept or refuse the suggested timer rules.
+class VoteTimers extends GameAction {
+  const VoteTimers(super.player, this.yes);
+  final bool yes;
+  @override
+  String get type => 'vote';
+  @override
+  Map<String, dynamic> get fields => {'yes': yes};
 }

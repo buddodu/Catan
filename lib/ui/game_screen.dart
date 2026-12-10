@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import 'board_painter.dart';
 import 'charters_sheet.dart';
 import 'sfx.dart';
 import 'theme.dart';
+import 'timer_settings.dart';
 import 'trade_sheet.dart';
 import 'widgets.dart';
 
@@ -38,6 +40,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   late int _viewer;
   bool _handoffPending = false;
   bool _winShown = false;
+  Timer? _second;
 
   GameController get c => widget.controller;
   bool get _passAndPlay => c.localSeats.length > 1;
@@ -46,6 +49,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     c.addListener(_onChange);
+    // Redraw countdowns once a second while timers run.
+    _second = Timer.periodic(const Duration(seconds: 1), (_) {
+      final s = c.state;
+      if (mounted && s != null && (s.turnDeadline != null || s.offerDeadlines.isNotEmpty)) setState(() {});
+    });
     final s = c.state;
     _viewer = s != null && c.localSeats.contains(s.current) ? s.current : (c.localSeats.isEmpty ? 0 : c.localSeats.first);
     _prev = c.state;
@@ -54,6 +62,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     c.removeListener(_onChange);
+    _second?.cancel();
     _pulse.dispose();
     _fx.dispose();
     super.dispose();
@@ -293,6 +302,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                     },
                   ),
                 ),
+                _ClockRow(state: s, onSettings: () => showTimerSheet(context, c, _seat)),
                 Expanded(child: _board(s)),
                 _ControlPanel(
                   state: s,
@@ -306,7 +316,13 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
               ],
             ),
             if (_handoffPending) _handoff(s),
-            if (!_handoffPending && s.phase == Phase.main)
+            if (!_handoffPending && s.timerProposal != null)
+              for (final p in [
+                for (final p in c.localSeats)
+                  if (!c.botSeats.contains(p) && !s.timerProposal!.accepted.contains(p)) p,
+              ].take(1))
+                TimerVoteOverlay(key: ValueKey('vote-$p-${s.version}'), state: s, seat: p, controller: c, named: _passAndPlay),
+            if (!_handoffPending && s.phase == Phase.main && s.timerProposal == null)
               for (final o in s.offers)
                 if (c.botSeats.contains(o.from) && o.to != null && c.localSeats.contains(o.to)) ...[
                   _BotOfferPopup(key: ValueKey('bot-offer-${o.id}'), offer: o, state: s, controller: c, named: _passAndPlay),
@@ -459,6 +475,13 @@ class _BotOfferPopup extends StatelessWidget {
                     side('YOU GIVE', o.want),
                   ],
                 ),
+                if (state.offerDeadlines[o.id] != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Closes in ${clockText(state.offerDeadlines[o.id]! - DateTime.now().millisecondsSinceEpoch)}',
+                    style: TextStyle(color: Palette.ink.withValues(alpha: 0.6), fontWeight: FontWeight.w700),
+                  ),
+                ],
                 if (!can) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -584,6 +607,66 @@ class _DiscardOverlayState extends State<_DiscardOverlay> {
 
   Widget _mini(IconData icon, VoidCallback? onTap) =>
       IconButton.filledTonal(visualDensity: VisualDensity.compact, iconSize: 18, onPressed: onTap, icon: Icon(icon));
+}
+
+/// The turn countdown (when timers are on) and the settings button.
+class _ClockRow extends StatelessWidget {
+  const _ClockRow({required this.state, required this.onSettings});
+  final GameState state;
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = state.turnDeadline;
+    final left = d == null ? null : d - DateTime.now().millisecondsSinceEpoch;
+    final urgent = left != null && left <= 10000;
+    final p = state.currentPlayer;
+    return SizedBox(
+      height: 34,
+      child: Row(
+        children: [
+          const SizedBox(width: 12),
+          if (left != null)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: urgent ? Palette.danger : Palette.night.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  PlayerDot(color: Palette.players[p.color], size: 14),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.timer_rounded, size: 15, color: Colors.white),
+                  const SizedBox(width: 3),
+                  Text(
+                    clockText(left),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()]),
+                  ),
+                ],
+              ),
+            ),
+          if (state.timerProposal != null) ...[
+            const SizedBox(width: 6),
+            Text(
+              'Timer vote…',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontWeight: FontWeight.w700, fontSize: 12),
+            ),
+          ],
+          const Spacer(),
+          IconButton(
+            tooltip: 'Game settings',
+            visualDensity: VisualDensity.compact,
+            onPressed: onSettings,
+            icon: Icon(Icons.tune_rounded, color: Colors.white.withValues(alpha: 0.85), size: 20),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
 }
 
 class _PlayersBar extends StatelessWidget {
@@ -1099,6 +1182,14 @@ class OfferCard extends StatelessWidget {
               Expanded(
                 child: Text('${from.name} to $target', style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
+              if (state.offerDeadlines[o.id] != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Text(
+                    clockText(state.offerDeadlines[o.id]! - DateTime.now().millisecondsSinceEpoch),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: Palette.ink.withValues(alpha: 0.6)),
+                  ),
+                ),
               if (local.contains(o.from))
                 InkWell(
                   borderRadius: BorderRadius.circular(12),

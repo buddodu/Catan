@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../engine/actions.dart';
 import '../engine/board.dart';
 import '../engine/models.dart';
 import '../net/save_store.dart';
@@ -12,6 +13,7 @@ import 'charters_sheet.dart';
 import 'game_screen.dart';
 import 'nearby_screens.dart';
 import 'sfx.dart';
+import 'timer_settings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -221,7 +223,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       );
       if (replace != true || !context.mounted) return;
     }
-    await _play(context, LocalGameController(names: setup.names, bots: setup.bots, store: _store));
+    final controller = LocalGameController(names: setup.names, bots: setup.bots, store: _store);
+    if (setup.turnSeconds != null || setup.tradeSeconds != null) {
+      // Whoever set up the table suggests the timers; everyone else accepts in game.
+      final by = List.generate(setup.names.length, (i) => i).firstWhere((i) => !setup.bots.contains(i));
+      await controller.submit(ProposeTimers(by, setup.turnSeconds, setup.tradeSeconds));
+    }
+    if (!context.mounted) return;
+    await _play(context, controller);
   }
 
   Future<void> _resume(BuildContext context) async {
@@ -316,9 +325,11 @@ class _MenuCard extends StatelessWidget {
 
 /// Who sits at a local table: names, and which seats the computer plays.
 class TableSetup {
-  const TableSetup(this.names, this.bots);
+  const TableSetup(this.names, this.bots, {this.turnSeconds, this.tradeSeconds});
   final List<String> names;
   final Set<int> bots;
+  final int? turnSeconds;
+  final int? tradeSeconds;
 }
 
 class _PlayerSetupDialog extends StatefulWidget {
@@ -331,6 +342,8 @@ class _PlayerSetupDialog extends StatefulWidget {
 class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
   final _names = [for (var i = 0; i < 3; i++) TextEditingController(text: Palette.playerNames[i])];
   final _cpu = <bool>[false, true, true];
+  int? _turn;
+  int? _trade;
 
   bool get _anyHuman => _cpu.contains(false);
 
@@ -399,6 +412,15 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
               icon: const Icon(Icons.add_rounded),
               label: const Text('Add player'),
             ),
+          const Divider(height: 20),
+          TimerPicker(
+            turn: _turn,
+            trade: _trade,
+            onChanged: (t, d) => setState(() {
+              _turn = t;
+              _trade = d;
+            }),
+          ),
         ],
       ),
       actions: [
@@ -416,6 +438,8 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
                       for (var i = 0; i < _cpu.length; i++)
                         if (_cpu[i]) i,
                     },
+                    turnSeconds: _turn,
+                    tradeSeconds: _trade,
                   ),
                 )
               : null,

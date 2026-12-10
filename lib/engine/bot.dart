@@ -15,6 +15,9 @@ class Bot {
   /// bot only trades with the bank.
   static GameAction? decide(GameState s, int me, {Set<int> answeredOffers = const {}, Set<int>? askedThisTurn}) {
     if (s.phase == Phase.finished) return null;
+    // Computer players happily play by whatever clock the people choose.
+    final vote = s.timerProposal;
+    if (vote != null && !vote.accepted.contains(me)) return VoteTimers(me, true);
     if (s.phase == Phase.discard) {
       final owe = s.pendingDiscards[me];
       return owe == null ? null : DiscardCards(me, _discardChoice(s, me, owe));

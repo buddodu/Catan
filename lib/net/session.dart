@@ -9,6 +9,7 @@ import '../engine/bot.dart';
 import '../engine/engine.dart';
 import '../engine/state.dart';
 import 'save_store.dart';
+import 'turn_clock.dart';
 import 'transport.dart';
 
 /// What the UI talks to, whatever the mode of play.
@@ -57,10 +58,29 @@ class LocalGameController extends GameController {
     this.store,
     this.botDelay = const Duration(milliseconds: 650),
     this.offerPatience = const Duration(seconds: 30),
+    TurnClock? clock,
   }) : _state = state,
-       bots = Set.unmodifiable(bots) {
+       bots = Set.unmodifiable(bots),
+       clock = clock ?? TurnClock() {
+    _tick();
     _save();
     _scheduleBots();
+  }
+
+  /// Runs agreed turn and trade timers.
+  final TurnClock clock;
+
+  /// Sets deadlines for the agreed timers and wakes up when one passes.
+  void _tick() {
+    if (_disposed) return;
+    _state = clock.stamp(_state);
+    clock.arm(_state, (moves) {
+      if (_disposed) return;
+      for (final m in moves) {
+        _apply(m, byBot: true);
+      }
+      if (moves.isEmpty) _tick();
+    });
   }
 
   final Set<int> bots;
@@ -104,6 +124,7 @@ class LocalGameController extends GameController {
     if (_history.isEmpty) return;
     _state = _history.removeLast();
     _error = null;
+    _tick();
     _save();
     notifyListeners();
   }
@@ -132,6 +153,8 @@ class LocalGameController extends GameController {
         action is! PlayCharter &&
         action is! DiscardCards &&
         action is! AcceptTrade &&
+        action is! ProposeTimers &&
+        action is! VoteTimers &&
         action is! EndTurn;
     if (undoable) {
       _history.add(before);
@@ -143,6 +166,7 @@ class LocalGameController extends GameController {
       _botMovesThisTurn = 0;
       _askedThisTurn.clear();
     }
+    _tick();
     _save();
     notifyListeners();
     _scheduleBots();
@@ -213,6 +237,7 @@ class LocalGameController extends GameController {
     _disposed = true;
     _botTimer?.cancel();
     _patience?.cancel();
+    clock.cancel();
     super.dispose();
   }
 }
@@ -225,8 +250,29 @@ class LocalGameController extends GameController {
 
 /// The device that hosts a networked game (seat 0).
 class HostGameController extends GameController {
-  HostGameController(this.transport, this.hostName) {
+  HostGameController(this.transport, this.hostName, {TurnClock? clock}) : clock = clock ?? TurnClock() {
     _sub = transport.events.listen(_onEvent);
+  }
+
+  /// The host runs the agreed timers for everyone.
+  final TurnClock clock;
+  bool _closed = false;
+
+  void _tick() {
+    final s = _state;
+    if (s == null || _closed) return;
+    _state = clock.stamp(s);
+    clock.arm(_state!, (moves) {
+      if (_closed) return;
+      for (final m in moves) {
+        _apply(m, null, quiet: true);
+      }
+      if (moves.isEmpty) {
+        _tick();
+        _broadcastState();
+        notifyListeners();
+      }
+    });
   }
 
   final GameTransport transport;
@@ -268,6 +314,7 @@ class HostGameController extends GameController {
     if (!canStart) return;
     final ids = _peers.keys.toList();
     _state = Engine.newGame(names: lobby, seed: seed ?? Random().nextInt(1 << 31));
+    _tick();
     for (var i = 0; i < ids.length; i++) {
       _seats[ids[i]] = i + 1;
       transport.send(jsonEncode({'k': 'seat', 'seat': i + 1}), peer: ids[i]);
@@ -279,15 +326,18 @@ class HostGameController extends GameController {
   @override
   Future<void> submit(GameAction action) async => _apply(action, null);
 
-  void _apply(GameAction action, String? fromPeer) {
+  void _apply(GameAction action, String? fromPeer, {bool quiet = false}) {
     final s = _state;
     if (s == null) return;
     try {
       _state = Engine.apply(s, action);
-      if (fromPeer == null) _error = null;
+      _tick();
+      if (fromPeer == null && !quiet) _error = null;
       _broadcastState();
     } on RuleViolation catch (e) {
-      if (fromPeer == null) {
+      if (quiet) {
+        // A timed-out move that no longer applies: nothing to report.
+      } else if (fromPeer == null) {
         _error = e.message;
       } else {
         transport.send(jsonEncode({'k': 'reject', 'reason': e.message}), peer: fromPeer);
@@ -343,6 +393,8 @@ class HostGameController extends GameController {
 
   @override
   void dispose() {
+    _closed = true;
+    clock.cancel();
     _sub.cancel();
     transport.close();
     super.dispose();

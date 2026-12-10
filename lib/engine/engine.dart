@@ -51,6 +51,10 @@ class Engine {
         _cancel(n, a);
       case DiscardCards():
         _discard(n, a);
+      case ProposeTimers():
+        _proposeTimers(n, a);
+      case VoteTimers():
+        _voteTimers(n, a);
       case _:
         if (a.player != n.current) throw RuleViolation('Not your turn');
         switch (a) {
@@ -72,7 +76,7 @@ class Engine {
             _play(n, a);
           case EndTurn():
             _endTurn(n);
-          case AcceptTrade() || OfferTrade() || CancelTrade() || DiscardCards():
+          case AcceptTrade() || OfferTrade() || CancelTrade() || DiscardCards() || ProposeTimers() || VoteTimers():
             break; // handled above: other players may act on trades
         }
     }
@@ -83,6 +87,86 @@ class Engine {
   }
 
   /// Returns null if [a] is legal in [s], otherwise the reason it is not.
+  // ------------------------------------------------------------------ timers
+
+  /// Shortest and longest limits anyone may set.
+  static const minTurnSeconds = 15, maxTurnSeconds = 600, minTradeSeconds = 10, maxTradeSeconds = 300;
+
+  static void _proposeTimers(GameState s, ProposeTimers a) {
+    if (s.phase == Phase.finished) throw RuleViolation('The game is over');
+    if (a.player < 0 || a.player >= s.players.length) throw RuleViolation('Unknown player');
+    final t = a.turnSeconds, d = a.tradeSeconds;
+    if (t != null && (t < minTurnSeconds || t > maxTurnSeconds)) throw RuleViolation('Pick a turn limit between 15 s and 10 min');
+    if (d != null && (d < minTradeSeconds || d > maxTradeSeconds)) throw RuleViolation('Pick a trade limit between 10 s and 5 min');
+    final rules = TimerRules(turnSeconds: t, tradeSeconds: d);
+    if (rules == s.timers) {
+      s.timerProposal = null;
+      return;
+    }
+    s.timerProposal = TimerProposal(rules: rules, by: a.player);
+    s.log.add('${s.players[a.player].name} suggested ${rules.summary}.');
+    _adoptTimersIfAgreed(s);
+  }
+
+  static void _voteTimers(GameState s, VoteTimers a) {
+    final p = s.timerProposal;
+    if (p == null) throw RuleViolation('There is nothing to vote on');
+    if (a.player < 0 || a.player >= s.players.length) throw RuleViolation('Unknown player');
+    if (!a.yes) {
+      s.timerProposal = null;
+      s.log.add('${s.players[a.player].name} turned down ${p.rules.summary}.');
+      return;
+    }
+    p.accepted.add(a.player);
+    _adoptTimersIfAgreed(s);
+  }
+
+  static void _adoptTimersIfAgreed(GameState s) {
+    final p = s.timerProposal!;
+    if (p.accepted.length < s.players.length) return;
+    s.timers = p.rules;
+    s.timerProposal = null;
+    s.turnDeadline = null;
+    s.deadlineKey = null;
+    s.offerDeadlines.clear();
+    s.log.add('Everyone agreed: ${p.rules.summary}.');
+  }
+
+  /// Key of the turn a deadline belongs to: a new key restarts the clock.
+  static String turnKey(GameState s) => '${s.turn}:${s.current}:${s.setupTurn}';
+
+  /// Sets or clears wall-clock deadlines for the agreed timers. Run by the
+  /// device that runs the game after every change; returns [s] if unchanged.
+  static GameState stampDeadlines(GameState s, int nowMs) {
+    final t = s.timers;
+    final live = s.phase != Phase.finished;
+    final key = turnKey(s);
+    final wantTurn = live && t.turnSeconds != null;
+    final turnOk = wantTurn ? s.deadlineKey == key && s.turnDeadline != null : s.turnDeadline == null;
+    final open = {for (final o in s.offers) o.id};
+    final offersOk = (live && t.tradeSeconds != null)
+        ? open.length == s.offerDeadlines.length && open.every(s.offerDeadlines.containsKey)
+        : s.offerDeadlines.isEmpty;
+    if (turnOk && offersOk) return s;
+    final n = s.copy();
+    if (!turnOk) {
+      n.turnDeadline = wantTurn ? nowMs + t.turnSeconds! * 1000 : null;
+      n.deadlineKey = wantTurn ? key : null;
+    }
+    if (!offersOk) {
+      n.offerDeadlines.removeWhere((id, _) => !open.contains(id));
+      if (live && t.tradeSeconds != null) {
+        for (final id in open) {
+          n.offerDeadlines.putIfAbsent(id, () => nowMs + t.tradeSeconds! * 1000);
+        }
+      } else {
+        n.offerDeadlines.clear();
+      }
+    }
+    n.version++;
+    return n;
+  }
+
   static String? check(GameState s, GameAction a) {
     try {
       apply(s, a);

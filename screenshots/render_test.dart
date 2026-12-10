@@ -157,6 +157,24 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('timers', (tester) async {
+    phone(tester);
+    var s = playBots(Engine.newGame(names: ['Ada', 'Bo', 'Cy'], seed: 8), stopWhen: (s) => s.turn >= 30 && s.phase == Phase.main);
+    s = Engine.apply(s, ProposeTimers(s.current, 90, 30));
+    final c = LocalGameController.fromState(s);
+    await tester.pumpWidget(_app(GameScreen(controller: c)));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shoot(tester, '15_timer_vote');
+    for (var i = 0; i < 3 && c.state.timerProposal != null; i++) {
+      await tester.tap(find.text('Accept'));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    await tester.pump(const Duration(seconds: 1));
+    await shoot(tester, '16_timer_running');
+    c.dispose();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('trade', (tester) async {
     phone(tester);
     var s = playBots(Engine.newGame(names: ['Ada', 'Bo', 'Cy'], seed: 8), stopWhen: (s) => s.turn >= 20 && s.phase == Phase.main);

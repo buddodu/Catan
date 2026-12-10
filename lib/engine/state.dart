@@ -3,6 +3,48 @@ import 'models.dart';
 
 enum Phase { setup, roll, discard, storm, main, finished }
 
+/// Optional clocks the table agreed to. Null means no limit.
+class TimerRules {
+  const TimerRules({this.turnSeconds, this.tradeSeconds});
+  final int? turnSeconds;
+  final int? tradeSeconds;
+
+  bool get isOff => turnSeconds == null && tradeSeconds == null;
+
+  static String describe(int? seconds) {
+    if (seconds == null) return 'off';
+    if (seconds < 60) return '$seconds s';
+    final m = seconds ~/ 60, r = seconds % 60;
+    return r == 0 ? '$m min' : '$m min $r s';
+  }
+
+  String get summary => isOff ? 'no timers' : 'turns ${describe(turnSeconds)}, trades ${describe(tradeSeconds)}';
+
+  @override
+  bool operator ==(Object other) => other is TimerRules && other.turnSeconds == turnSeconds && other.tradeSeconds == tradeSeconds;
+  @override
+  int get hashCode => Object.hash(turnSeconds, tradeSeconds);
+
+  Map<String, dynamic> toJson() => {'turn': turnSeconds, 'trade': tradeSeconds};
+  factory TimerRules.fromJson(Map<String, dynamic> j) => TimerRules(turnSeconds: j['turn'] as int?, tradeSeconds: j['trade'] as int?);
+}
+
+/// New timer rules someone suggested. They apply once every player accepts.
+class TimerProposal {
+  TimerProposal({required this.rules, required this.by, Set<int>? accepted}) : accepted = accepted ?? {by};
+  final TimerRules rules;
+  final int by;
+  final Set<int> accepted;
+
+  TimerProposal copy() => TimerProposal(rules: rules, by: by, accepted: Set.of(accepted));
+  Map<String, dynamic> toJson() => {'rules': rules.toJson(), 'by': by, 'accepted': accepted.toList()..sort()};
+  factory TimerProposal.fromJson(Map<String, dynamic> j) => TimerProposal(
+    rules: TimerRules.fromJson((j['rules'] as Map).cast<String, dynamic>()),
+    by: j['by'] as int,
+    accepted: {for (final p in j['accepted'] as List) p as int},
+  );
+}
+
 class Player {
   Player({
     required this.name,
@@ -123,7 +165,13 @@ class GameState {
     this.turn = 1,
     this.version = 0,
     List<String>? log,
-  }) : buildings = buildings ?? {},
+    this.timers = const TimerRules(),
+    this.timerProposal,
+    this.turnDeadline,
+    this.deadlineKey,
+    Map<int, int>? offerDeadlines,
+  }) : offerDeadlines = offerDeadlines ?? {},
+       buildings = buildings ?? {},
        paths = paths ?? {},
        offers = offers ?? [],
        deck = deck ?? [],
@@ -178,6 +226,20 @@ class GameState {
   int version;
   final List<String> log;
 
+  /// Timers the whole table agreed to, and a pending change to them.
+  TimerRules timers;
+  TimerProposal? timerProposal;
+
+  /// Wall-clock deadlines (ms since epoch), set by the device that runs the
+  /// game (the host, or this phone), never by the rules engine.
+  int? turnDeadline;
+
+  /// Which turn [turnDeadline] belongs to.
+  String? deadlineKey;
+
+  /// offer id -> when it expires.
+  final Map<int, int> offerDeadlines;
+
   Player get currentPlayer => players[current];
 
   GameState copy() => GameState(
@@ -205,6 +267,11 @@ class GameState {
     turn: turn,
     version: version,
     log: List.of(log),
+    timers: timers,
+    timerProposal: timerProposal?.copy(),
+    turnDeadline: turnDeadline,
+    deadlineKey: deadlineKey,
+    offerDeadlines: Map.of(offerDeadlines),
   );
 
   Map<String, dynamic> toJson() => {
@@ -232,6 +299,11 @@ class GameState {
     'turn': turn,
     'version': version,
     'log': log,
+    'timers': timers.toJson(),
+    'timerProposal': timerProposal?.toJson(),
+    'turnDeadline': turnDeadline,
+    'deadlineKey': deadlineKey,
+    'offerDeadlines': {for (final e in offerDeadlines.entries) '${e.key}': e.value},
   };
 
   factory GameState.fromJson(Map<String, dynamic> j) {
@@ -264,6 +336,11 @@ class GameState {
       turn: j['turn'] as int,
       version: j['version'] as int,
       log: (j['log'] as List).cast<String>(),
+      timers: j['timers'] == null ? const TimerRules() : TimerRules.fromJson((j['timers'] as Map).cast<String, dynamic>()),
+      timerProposal: j['timerProposal'] == null ? null : TimerProposal.fromJson((j['timerProposal'] as Map).cast<String, dynamic>()),
+      turnDeadline: j['turnDeadline'] as int?,
+      deadlineKey: j['deadlineKey'] as String?,
+      offerDeadlines: {for (final e in ((j['offerDeadlines'] as Map?) ?? const {}).entries) int.parse(e.key as String): e.value as int},
     );
   }
 }

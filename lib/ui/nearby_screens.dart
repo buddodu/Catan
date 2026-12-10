@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:hexhaven_nearby/hexhaven_nearby.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../engine/actions.dart';
 import '../net/nearby_transport.dart';
 import '../net/session.dart';
 import 'game_screen.dart';
 import 'theme.dart';
+import 'timer_settings.dart';
 import 'widgets.dart';
 
 Future<String?> _askName(BuildContext context, String title) {
@@ -43,6 +45,8 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
   HostGameController? _host;
   NearbyTransport? _transport;
   String? _problem;
+  int? _turn;
+  int? _trade;
 
   @override
   void initState() {
@@ -78,6 +82,7 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
     final host = _host!;
     await _transport!.stopDiscovery();
     host.start();
+    if (_turn != null || _trade != null) await host.submit(ProposeTimers(0, _turn, _trade));
     if (!mounted) return;
     await Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => _OwnedGame(controller: host)));
     _host = null; // now owned by the game route
@@ -113,6 +118,15 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
                       subtitle: i == 0 ? const Text('Host (you)') : null,
                     ),
                   const Spacer(),
+                  TimerPicker(
+                    turn: _turn,
+                    trade: _trade,
+                    onChanged: (t, d) => setState(() {
+                      _turn = t;
+                      _trade = d;
+                    }),
+                  ),
+                  const SizedBox(height: 8),
                   FilledButton(
                     onPressed: host.canStart ? _start : null,
                     child: Text(host.canStart ? 'Start with ${host.lobby.length} players' : 'Need at least one more player'),

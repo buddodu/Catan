@@ -72,6 +72,7 @@ Resources: **Timber** from forests, **Brick** from clay hills, **Wool** from pas
 - **Bank:** 19 cards of each resource. When the bank can't pay everyone owed a resource, nobody gets it (a single claimant takes what's left).
 - **Harbors:** nine on the coast. The bank trades 4:1; a hamlet or keep on a 3:1 harbor trades any resource at 3:1, and on a 2:1 harbor trades that harbor's resource at 2:1.
 - **Trading with players:** With players, trade any cards for any cards. Offer a deal to one player or to everyone, and anyone can counter. While someone else is taking their turn, you can offer them a deal. Several offers can be open at once, and they close when the turn ends. One side may be empty, which makes the offer a gift or a request.
+- **Timers (optional):** set a turn timer and a trade timer when you set up the table, or later from the settings button in game. New timers apply only once every player accepts (computer players always do). When a turn runs out, the game rolls if needed, settles the storm and ends the turn; trade offers close when their time is up.
 - **Charters (development cards):** buy one for Wool + Grain + Ore from a shuffled deck of 25. They stay hidden, and you can play one per turn but not on the turn you bought it.
   - Warden ×14: move the storm and raid. It can be played before rolling. The first player to play 3 takes the Grand Watch, worth +2 points, and keeps it until someone plays more.
   - Roadwrights ×2: build 2 free paths.
