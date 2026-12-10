@@ -173,11 +173,12 @@ class Pieces {
           c.drawOval(Rect.fromCenter(center: end, width: s * 0.08, height: s * 0.14), stroke(const Color(0xFF9C6B3A), s * 0.025));
         }
       case Resource.stone:
-        for (final (dx, dy, w) in [(-0.17, 0.2, 0.36), (0.2, 0.2, 0.36), (0.02, -0.1, 0.42)]) {
-          final rect = Rect.fromCenter(center: p + Offset(dx, dy) * s, width: s * w, height: s * 0.28);
-          c.drawRRect(RRect.fromRectAndRadius(rect, Radius.circular(s * 0.05)), fill(const Color(0xFF9A968F)));
-          c.drawRect(Rect.fromLTWH(rect.left, rect.top, rect.width, rect.height * 0.35), fill(const Color(0xFFC9C5BD)));
-          c.drawRRect(RRect.fromRectAndRadius(rect, Radius.circular(s * 0.05)), stroke(const Color(0xFF4F4C48), s * 0.04));
+        // Three fired bricks.
+        for (final (dx, dy, w) in [(-0.2, 0.2, 0.38), (0.2, 0.2, 0.38), (0.0, -0.08, 0.42)]) {
+          final rect = Rect.fromCenter(center: p + Offset(dx, dy) * s, width: s * w, height: s * 0.26);
+          c.drawRect(rect, fill(const Color(0xFFC0532F)));
+          c.drawRect(Rect.fromLTWH(rect.left, rect.top, rect.width, rect.height * 0.32), fill(const Color(0xFFE38B5F)));
+          c.drawRect(rect, stroke(const Color(0xFF5A2312), s * 0.04));
         }
       case Resource.wool:
         // A ball of yarn with a loose tail.
@@ -237,39 +238,19 @@ class Pieces {
         }
         c.drawLine(p + Offset(-0.18, 0.18) * s, p + Offset(0.18, 0.18) * s, stroke(const Color(0xFFB2462E), s * 0.07));
       case Resource.ember:
-        c.drawCircle(
-          p,
-          s * 0.38,
-          Paint()
-            ..color = const Color(0x99FF7A2E)
-            ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.12),
-        );
-        for (final (dx, tall, tilt) in [(-0.17, 0.55, -0.35), (0.17, 0.6, 0.35), (0.0, 0.8, 0.0)]) {
-          c.save();
-          c.translate(p.dx + dx * s, p.dy + s * 0.35);
-          c.rotate(tilt);
-          final w = s * 0.13, t = s * tall;
-          c.drawPath(
-            Path()
-              ..moveTo(-w, 0)
-              ..lineTo(-w, -t * 0.72)
-              ..lineTo(0, -t)
-              ..lineTo(w, -t * 0.72)
-              ..lineTo(w, 0)
-              ..close(),
-            fill(const Color(0xFFD9482A)),
-          );
-          c.drawPath(
-            Path()
-              ..moveTo(-w, 0)
-              ..lineTo(-w, -t * 0.72)
-              ..lineTo(0, -t)
-              ..lineTo(0, 0)
-              ..close(),
-            fill(const Color(0xFFFFB35E)),
-          );
-          c.restore();
+        // A chunk of ore with silver veins.
+        final pts = [
+          for (final (a, r) in [(-1.6, 0.36), (-0.7, 0.4), (0.1, 0.36), (0.9, 0.34), (1.7, 0.36), (2.5, 0.4), (3.3, 0.33)])
+            p + Offset(cos(a) * r * s * 1.05, sin(a) * r * s * 0.85),
+        ];
+        final body = Path()..addPolygon(pts, true);
+        c.drawPath(body, fill(const Color(0xFF4F555D)));
+        c.drawPath(Path()..addPolygon([pts[0], pts[1], pts[2], p], true), fill(const Color(0xFF9EA6B0)));
+        c.drawPath(Path()..addPolygon([pts[6], pts[0], p], true), fill(const Color(0xFF737A84)));
+        for (final o in [const Offset(-0.15, 0.12), const Offset(0.18, 0.08), const Offset(0.02, -0.18)]) {
+          c.drawCircle(p + o * s, s * 0.055, fill(const Color(0xFFF1F5F9)));
         }
+        c.drawPath(body, stroke(const Color(0xFF26292D), s * 0.04));
     }
   }
 }

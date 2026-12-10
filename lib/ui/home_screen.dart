@@ -476,7 +476,7 @@ class RulesSheet extends StatelessWidget {
           ),
           h('Charters'),
           p(
-            'Buy a charter for 1 wool, 1 grain and 1 ember. Charters stay hidden. You can play one per turn, but not on the turn you bought it.',
+            'Buy a charter for 1 wool, 1 grain and 1 ore. Charters stay hidden. You can play one per turn, but not on the turn you bought it.',
           ),
           for (final c in Charter.values)
             Padding(

@@ -1,15 +1,17 @@
 /// Core vocabulary of Hexhaven.
 library;
 
+/// Wire names are kept stable for saves and nearby play: `stone` is shown
+/// as Brick and `ember` as Ore.
 enum Resource { timber, stone, wool, grain, ember }
 
 extension ResourceInfo on Resource {
   String get label => switch (this) {
     Resource.timber => 'Timber',
-    Resource.stone => 'Stone',
+    Resource.stone => 'Brick',
     Resource.wool => 'Wool',
     Resource.grain => 'Grain',
-    Resource.ember => 'Ember',
+    Resource.ember => 'Ore',
   };
 }
 
@@ -27,10 +29,10 @@ extension TerrainInfo on Terrain {
 
   String get label => switch (this) {
     Terrain.forest => 'Forest',
-    Terrain.quarry => 'Quarry',
+    Terrain.quarry => 'Clay Hills',
     Terrain.pasture => 'Pasture',
     Terrain.fields => 'Fields',
-    Terrain.emberPeaks => 'Ember Peaks',
+    Terrain.emberPeaks => 'Mountains',
     Terrain.wastes => 'Wastes',
   };
 }

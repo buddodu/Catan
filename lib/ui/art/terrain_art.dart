@@ -12,8 +12,8 @@ class TerrainArt {
   static const forest = Color(0xFF2F6B3A);
   static const pasture = Color(0xFF8CBF56);
   static const fields = Color(0xFFE0B442);
-  static const quarry = Color(0xFF8D8A86);
-  static const ember = Color(0xFF6E3530);
+  static const quarry = Color(0xFFB4532F); // clay: brick
+  static const ember = Color(0xFF7C828A); // mountains: ore
   static const wastes = Color(0xFFDCC48F);
 
   static Color base(Terrain t) => switch (t) {
@@ -232,12 +232,36 @@ class TerrainArt {
   }
 
   static void _quarry(Canvas c, double h, Jitter j) {
-    for (var i = 0; i < 10; i++) {
-      final p = Offset(j.range(-h, h), j.range(-h, h));
-      c.drawCircle(p, h * j.range(0.03, 0.06), fill(const Color(0x33FFFFFF)));
+    // Clay hills: rolling bands of darker clay.
+    for (var i = -3; i <= 3; i++) {
+      final y = i * h * 0.3 + j.range(-0.05, 0.05) * h;
+      final path = Path()..moveTo(-h, y);
+      for (var x = -h; x <= h; x += h * 0.5) {
+        path.quadraticBezierTo(x + h * 0.25, y - h * 0.16, x + h * 0.5, y);
+      }
+      c.drawPath(path, stroke(const Color(0x40651E0A), h * 0.06));
     }
     for (final (p, k) in _slots(h, j)) {
-      _rock(c, p + Offset(0, -h * 0.14 * k), h * 0.3 * k, j);
+      _bricks(c, p, h * 0.44 * k);
+    }
+  }
+
+  /// A small stack of fired bricks.
+  static void _bricks(Canvas c, Offset p, double s) {
+    c.drawOval(Rect.fromCenter(center: p + Offset(s * 0.08, 0), width: s * 1.25, height: s * 0.26), fill(const Color(0x55000000)));
+    final bw = s * 0.5, bh = s * 0.24;
+    final rows = [
+      [-0.52, 0.0, 0.52],
+      [-0.26, 0.26],
+      [0.0],
+    ];
+    for (final (row, xs) in rows.indexed) {
+      for (final x in xs) {
+        final r = Rect.fromLTWH(p.dx + x * s - bw / 2, p.dy - bh * (row + 1), bw, bh);
+        c.drawRect(r, fill(const Color(0xFFC65A34)));
+        c.drawRect(Rect.fromLTWH(r.left, r.top, r.width, r.height * 0.3), fill(const Color(0xFFE08A5E)));
+        c.drawRect(r, stroke(_outline, s * 0.06));
+      }
     }
   }
 
@@ -250,85 +274,52 @@ class TerrainArt {
       pts.add(p + Offset(cos(a) * r * 1.1, sin(a) * r * 0.8));
     }
     final body = Path()..addPolygon(pts, true);
-    c.drawPath(body, fill(const Color(0xFF5E5B58)));
+    c.drawPath(body, fill(const Color(0xFF4A4E55)));
     final mid = p + Offset(s * 0.1, -s * 0.05);
-    c.drawPath(Path()..addPolygon([pts[6], pts[0], pts[1], mid], true), fill(const Color(0xFFC9C5BD)));
-    c.drawPath(Path()..addPolygon([pts[1], pts[2], mid], true), fill(const Color(0xFF9A9690)));
-    c.drawPath(Path()..addPolygon([pts[5], pts[6], mid], true), fill(const Color(0xFF85817C)));
+    c.drawPath(Path()..addPolygon([pts[6], pts[0], pts[1], mid], true), fill(const Color(0xFF9AA2AD)));
+    c.drawPath(Path()..addPolygon([pts[1], pts[2], mid], true), fill(const Color(0xFF6C727B)));
+    c.drawPath(Path()..addPolygon([pts[5], pts[6], mid], true), fill(const Color(0xFF5D636B)));
+    // Silver ore glints.
+    for (final o in [const Offset(-0.25, 0.15), const Offset(0.3, 0.2), const Offset(0.05, -0.35)]) {
+      c.drawCircle(p + o * s, s * 0.08, fill(const Color(0xFFE6ECF2)));
+      c.drawCircle(p + o * s, s * 0.08, stroke(const Color(0x99000000), s * 0.03));
+    }
     c.drawPath(body, stroke(_outline, s * 0.09));
   }
 
   static void _ember(Canvas c, double h, Jitter j) {
-    // One big volcano behind the token, with a glowing lava seam.
+    // Mountains: one big snow-capped peak behind the token, ore boulders around.
     final s = h * 0.95;
-    final top = Offset(0, -h * 0.82);
+    final top = Offset(0, -h * 0.84);
     final peak = Path()
       ..moveTo(-s * 0.85, -h * 0.05)
-      ..lineTo(top.dx - s * 0.16, top.dy)
-      ..lineTo(top.dx + s * 0.16, top.dy)
+      ..lineTo(top.dx - s * 0.12, top.dy)
+      ..lineTo(top.dx + s * 0.12, top.dy)
       ..lineTo(s * 0.85, -h * 0.05)
       ..close();
-    c.drawPath(peak, fill(const Color(0xFF3C1C1A)));
+    c.drawPath(peak, fill(const Color(0xFF555B63)));
     c.drawPath(
       Path()
         ..moveTo(-s * 0.85, -h * 0.05)
-        ..lineTo(top.dx - s * 0.16, top.dy)
-        ..lineTo(top.dx - s * 0.05, -h * 0.05)
+        ..lineTo(top.dx - s * 0.12, top.dy)
+        ..lineTo(top.dx - s * 0.02, -h * 0.05)
         ..close(),
-      fill(const Color(0xFF5E302B)),
+      fill(const Color(0xFF6E757E)),
     );
+    final snow = Path()
+      ..moveTo(top.dx - s * 0.12, top.dy)
+      ..lineTo(top.dx + s * 0.12, top.dy)
+      ..lineTo(top.dx + s * 0.3, top.dy + h * 0.24)
+      ..lineTo(top.dx + s * 0.1, top.dy + h * 0.18)
+      ..lineTo(top.dx - s * 0.04, top.dy + h * 0.27)
+      ..lineTo(top.dx - s * 0.18, top.dy + h * 0.17)
+      ..lineTo(top.dx - s * 0.3, top.dy + h * 0.24)
+      ..close();
+    c.drawPath(snow, fill(const Color(0xFFF4F6F8)));
     c.drawPath(peak, stroke(_outline, h * 0.035));
-    c.drawCircle(top + Offset(0, -h * 0.02), h * 0.16, Paint()..color = const Color(0xAAFF7A2E)..maskFilter = MaskFilter.blur(BlurStyle.normal, h * 0.08));
-    c.drawPath(
-      Path()
-        ..moveTo(top.dx - s * 0.05, top.dy)
-        ..lineTo(top.dx + s * 0.04, top.dy + h * 0.25)
-        ..lineTo(top.dx - s * 0.08, top.dy + h * 0.5),
-      stroke(const Color(0xFFFF9A45), h * 0.045)..maskFilter = MaskFilter.blur(BlurStyle.normal, h * 0.01),
-    );
     final slots = _slots(h, j);
     for (final (p, k) in [slots[1], slots[2], slots[3], slots[4]]) {
-      _crystal(c, p, h * 0.32 * k);
-    }
-  }
-
-  static void _crystal(Canvas c, Offset p, double s) {
-    c.drawCircle(
-      p + Offset(0, -s * 0.4),
-      s * 0.8,
-      Paint()
-        ..color = const Color(0x77FF7A2E)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.45),
-    );
-    for (final pass in [0, 1]) {
-      for (final (dx, tall, tilt) in [(-0.35, 0.8, -0.3), (0.35, 0.9, 0.3), (0.0, 1.2, 0.0)]) {
-        c.save();
-        c.translate(p.dx + dx * s, p.dy);
-        c.rotate(tilt);
-        final w = s * 0.28, t = s * tall;
-        final shard = Path()
-          ..moveTo(-w, 0)
-          ..lineTo(-w, -t * 0.7)
-          ..lineTo(0, -t)
-          ..lineTo(w, -t * 0.7)
-          ..lineTo(w, 0)
-          ..close();
-        if (pass == 0) {
-          c.drawPath(shard, stroke(_outline, s * 0.12));
-        } else {
-          c.drawPath(shard, fill(const Color(0xFFE2562B)));
-          c.drawPath(
-            Path()
-              ..moveTo(-w, 0)
-              ..lineTo(-w, -t * 0.7)
-              ..lineTo(0, -t)
-              ..lineTo(0, 0)
-              ..close(),
-            fill(const Color(0xFFFFB25C)),
-          );
-        }
-        c.restore();
-      }
+      _rock(c, p + Offset(0, -h * 0.12 * k), h * 0.27 * k, j);
     }
   }
 

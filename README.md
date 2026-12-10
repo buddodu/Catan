@@ -57,11 +57,13 @@ Fonts: Fraunces (headings) and Nunito (text), both under the SIL Open Font Licen
 
 ## How to play
 
+Resources: **Timber** from forests, **Brick** from clay hills, **Wool** from pastures, **Grain** from fields, **Ore** from mountains.
+
 | Piece | Cost | Points |
 |---|---|---|
-| Path | Timber + Stone | — |
-| Hamlet | Timber + Stone + Wool + Grain | 1 |
-| Keep (upgrade a hamlet) | 2 Grain + 3 Ember | 2 |
+| Path | Timber + Brick | — |
+| Hamlet | Timber + Brick + Wool + Grain | 1 |
+| Keep (upgrade a hamlet) | 2 Grain + 3 Ore | 2 |
 | Longest Path (5+) | — | 2 |
 
 - **Setup:** each player founds two hamlets, each with a path, in snake order. Your second hamlet yields one card per touching tile.
@@ -70,7 +72,7 @@ Fonts: Fraunces (headings) and Nunito (text), both under the SIL Open Font Licen
 - **Bank:** 19 cards of each resource. When the bank can't pay everyone owed a resource, nobody gets it (a single claimant takes what's left).
 - **Harbors:** nine on the coast. The bank trades 4:1; a hamlet or keep on a 3:1 harbor trades any resource at 3:1, and on a 2:1 harbor trades that harbor's resource at 2:1.
 - **Trading with players:** With players, trade any cards for any cards. Offer a deal to one player or to everyone, and anyone can counter. While someone else is taking their turn, you can offer them a deal. Several offers can be open at once, and they close when the turn ends. One side may be empty, which makes the offer a gift or a request.
-- **Charters (development cards):** buy one for Wool + Grain + Ember from a shuffled deck of 25. They stay hidden, and you can play one per turn but not on the turn you bought it.
+- **Charters (development cards):** buy one for Wool + Grain + Ore from a shuffled deck of 25. They stay hidden, and you can play one per turn but not on the turn you bought it.
   - Warden ×14: move the storm and raid. It can be played before rolling. The first player to play 3 takes the Grand Watch, worth +2 points, and keeps it until someone plays more.
   - Roadwrights ×2: build 2 free paths.
   - Bountiful Harvest ×2: take any 2 resources.
