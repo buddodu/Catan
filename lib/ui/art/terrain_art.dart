@@ -218,7 +218,11 @@ class TerrainArt {
         } else {
           c.drawOval(rect, fill(const Color(0xFFFFD95E)));
           for (var k = -2; k <= 2; k++) {
-            c.drawLine(Offset(-s * 0.06, k * s * 0.07), Offset(s * 0.06, k * s * 0.07 - s * 0.03), stroke(const Color(0x99B07A1E), s * 0.02));
+            c.drawLine(
+              Offset(-s * 0.06, k * s * 0.07),
+              Offset(s * 0.06, k * s * 0.07 - s * 0.03),
+              stroke(const Color(0x99B07A1E), s * 0.02),
+            );
           }
           c.drawLine(Offset(0, -s * 0.2), Offset(0, -s * 0.32), stroke(const Color(0xFFC79A3A), s * 0.02));
         }

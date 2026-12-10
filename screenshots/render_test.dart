@@ -135,6 +135,28 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('computer offers a trade', (tester) async {
+    phone(tester);
+    var s = playBots(Engine.newGame(names: ['Ada', 'Bo', 'Cy', 'Dee'], seed: 8), stopWhen: (s) => s.turn >= 42 && s.phase == Phase.main);
+    final cpu = s.current, me = (cpu + 1) % 4;
+    s = s.copy();
+    s.players[cpu].hand.addAll(bag(timber: 3));
+    s.players[me].hand.addAll(bag(stone: 2));
+    s = Engine.apply(s, OfferTrade(cpu, bag(timber: 2), bag(stone: 1), to: me));
+    final c = LocalGameController.fromState(
+      s,
+      bots: {
+        for (var i = 0; i < 4; i++)
+          if (i != me) i,
+      },
+    );
+    await tester.pumpWidget(_app(GameScreen(controller: c)));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shoot(tester, '14_cpu_offer');
+    c.dispose();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('trade', (tester) async {
     phone(tester);
     var s = playBots(Engine.newGame(names: ['Ada', 'Bo', 'Cy'], seed: 8), stopWhen: (s) => s.turn >= 20 && s.phase == Phase.main);

@@ -10,18 +10,23 @@ class Bot {
   /// Likelihood weight of a dice number (out of 36).
   static int pips(int? n) => n == null ? 0 : 6 - (7 - n).abs();
 
-  static GameAction? decide(GameState s, int me, {Set<int> answeredOffers = const {}}) {
+  /// [askedThisTurn] lists the players this bot already offered a trade to
+  /// this turn. Pass it to let the bot propose trades; leave it null and the
+  /// bot only trades with the bank.
+  static GameAction? decide(GameState s, int me, {Set<int> answeredOffers = const {}, Set<int>? askedThisTurn}) {
     if (s.phase == Phase.finished) return null;
     if (s.phase == Phase.discard) {
       final owe = s.pendingDiscards[me];
       return owe == null ? null : DiscardCards(me, _discardChoice(s, me, owe));
     }
     if (s.current != me) return _answerOffer(s, me, answeredOffers);
+    // Our offer is out: give the other player time to answer.
+    if (askedThisTurn != null && s.phase == Phase.main && s.offers.any((o) => o.from == me && o.to != null)) return null;
     final a = switch (s.phase) {
       Phase.setup => _setup(s, me),
       Phase.roll => _beforeRoll(s, me),
       Phase.storm => _storm(s, me),
-      Phase.main => _main(s, me),
+      Phase.main => _main(s, me, askedThisTurn),
       _ => null,
     };
     if (a != null && Engine.check(s, a) == null) return a;
@@ -137,7 +142,7 @@ class Bot {
 
   // --------------------------------------------------------------------- main
 
-  static GameAction? _main(GameState s, int me) {
+  static GameAction? _main(GameState s, int me, Set<int>? askedThisTurn) {
     final p = s.players[me];
     // Withdraw our own stale offers (bots never leave offers hanging).
     for (final o in s.offers) {
@@ -171,13 +176,19 @@ class Bot {
       final keepReady = keeps.isNotEmpty && p.hand[Resource.grain]! >= 2 && p.hand[Resource.ember]! >= 3;
       if (!keepReady) return BuyCharter(me);
     }
-    // Trade with the bank toward the most useful goal.
-    final trade = _bankTowards(s, me, [
+    final goals = [
       if (keeps.isNotEmpty) Rules.keepCost,
       if (spots.isNotEmpty) Rules.hamletCost,
       if (spots.isEmpty) Rules.pathCost,
       Rules.charterCost,
-    ]);
+    ];
+    // Ask another player first: a fair swap beats the bank's 4:1.
+    if (askedThisTurn != null) {
+      final offer = _offerTowards(s, me, goals, askedThisTurn);
+      if (offer != null) return offer;
+    }
+    // Trade with the bank toward the most useful goal.
+    final trade = _bankTowards(s, me, goals);
     if (trade != null) return trade;
     return EndTurn(me);
   }
@@ -229,6 +240,40 @@ class Bot {
     for (final r in Resource.values)
       if ((cost[r] ?? 0) > hand[r]!) r: (cost[r] ?? 0) - hand[r]!,
   };
+
+  /// Most offers a bot makes in one turn.
+  static const maxOffersPerTurn = 2;
+
+  /// Offers one spare card (two if it has plenty) for one card it is missing,
+  /// to a player who holds that card and is not about to win.
+  static GameAction? _offerTowards(GameState s, int me, List<ResourceBag> goals, Set<int> asked) {
+    if (asked.length >= maxOffersPerTurn) return null;
+    final hand = s.players[me].hand;
+    for (final goal in goals) {
+      final short = _shortfall(hand, goal);
+      final missing = short.values.fold(0, (a, b) => a + b);
+      if (missing == 0 || missing > 2) continue;
+      Resource? spare;
+      var most = 0;
+      for (final r in Resource.values) {
+        final extra = hand[r]! - (goal[r] ?? 0);
+        if (!short.containsKey(r) && extra > most) {
+          most = extra;
+          spare = r;
+        }
+      }
+      if (spare == null) continue;
+      for (final want in short.keys) {
+        final targets = [
+          for (var i = 0; i < s.players.length; i++)
+            if (i != me && !asked.contains(i) && s.players[i].hand[want]! > 0 && Engine.publicPoints(s, i) < Rules.victoryPoints - 2) i,
+        ]..sort((a, b) => s.players[b].hand[want]!.compareTo(s.players[a].hand[want]!));
+        if (targets.isEmpty) continue;
+        return OfferTrade(me, bag()..[spare] = most >= 3 ? 2 : 1, bag()..[want] = 1, to: targets.first);
+      }
+    }
+    return null;
+  }
 
   static GameAction? _bankTowards(GameState s, int me, List<ResourceBag> goals) {
     final hand = s.players[me].hand;

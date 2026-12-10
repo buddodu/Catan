@@ -189,7 +189,10 @@ void _paintHarbors(Canvas canvas, Board b, BoardLayout l) {
 
     // Boat moored alongside the dock.
     final boat = Offset(hx * 0.3, side * hx * 0.3);
-    canvas.drawOval(Rect.fromCenter(center: boat + Offset(hx * 0.02, hx * 0.04), width: hx * 0.5, height: hx * 0.2), softShadow(hx * 0.03, alpha: 0.4));
+    canvas.drawOval(
+      Rect.fromCenter(center: boat + Offset(hx * 0.02, hx * 0.04), width: hx * 0.5, height: hx * 0.2),
+      softShadow(hx * 0.03, alpha: 0.4),
+    );
     final hull = Path()
       ..moveTo(boat.dx - hx * 0.24, boat.dy - hx * 0.08)
       ..quadraticBezierTo(boat.dx + hx * 0.05, boat.dy - hx * 0.11, boat.dx + hx * 0.27, boat.dy)

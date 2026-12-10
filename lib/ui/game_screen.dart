@@ -306,6 +306,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
               ],
             ),
             if (_handoffPending) _handoff(s),
+            if (!_handoffPending && s.phase == Phase.main)
+              for (final o in s.offers)
+                if (c.botSeats.contains(o.from) && o.to != null && c.localSeats.contains(o.to)) ...[
+                  _BotOfferPopup(key: ValueKey('bot-offer-${o.id}'), offer: o, state: s, controller: c, named: _passAndPlay),
+                ],
             if (!_handoffPending && s.phase == Phase.discard)
               for (final p in s.pendingDiscards.keys)
                 if (c.localSeats.contains(p)) ...[
@@ -381,6 +386,102 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A computer player asks a person here for a trade: accept or decline.
+class _BotOfferPopup extends StatelessWidget {
+  const _BotOfferPopup({super.key, required this.offer, required this.state, required this.controller, required this.named});
+  final TradeOffer offer;
+  final GameState state;
+  final GameController controller;
+
+  /// Whether to name the person asked (several people share this phone).
+  final bool named;
+
+  @override
+  Widget build(BuildContext context) {
+    final o = offer;
+    final from = state.players[o.from];
+    final me = o.to!;
+    final can = Engine.canAccept(state, o, me);
+    Widget side(String title, ResourceBag b) => Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(14)),
+        child: Column(
+          children: [
+            Text(
+              title,
+              style: TextStyle(fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w800, color: Palette.ink.withValues(alpha: 0.55)),
+            ),
+            const SizedBox(height: 6),
+            OfferCard.bagChips(b, size: 30),
+          ],
+        ),
+      ),
+    );
+    return Positioned.fill(
+      child: ColoredBox(
+        color: Palette.night.withValues(alpha: 0.45),
+        child: Center(
+          child: Container(
+            margin: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            decoration: parchmentPanel(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PlayerDot(color: Palette.players[from.color], size: 26),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        named ? '${from.name} offers ${state.players[me].name} a trade' : '${from.name} offers you a trade',
+                        style: Theme.of(context).textTheme.titleLarge,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    side('YOU GET', o.give),
+                    const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Icon(Icons.swap_horiz_rounded, size: 26)),
+                    side('YOU GIVE', o.want),
+                  ],
+                ),
+                if (!can) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    "You don't have those cards.",
+                    style: TextStyle(color: Palette.danger, fontWeight: FontWeight.w700),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(onPressed: () => controller.submit(CancelTrade(me, o.id)), child: const Text('Decline')),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: can ? () => controller.submit(AcceptTrade(me, o.id)) : null,
+                        child: const Text('Accept'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),

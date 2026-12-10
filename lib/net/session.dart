@@ -51,9 +51,14 @@ class LocalGameController extends GameController {
       );
 
   /// Resume from a saved or prepared state.
-  LocalGameController.fromState(GameState state, {Set<int> bots = const {}, this.store, this.botDelay = const Duration(milliseconds: 650)})
-    : _state = state,
-      bots = Set.unmodifiable(bots) {
+  LocalGameController.fromState(
+    GameState state, {
+    Set<int> bots = const {},
+    this.store,
+    this.botDelay = const Duration(milliseconds: 650),
+    this.offerPatience = const Duration(seconds: 30),
+  }) : _state = state,
+       bots = Set.unmodifiable(bots) {
     _save();
     _scheduleBots();
   }
@@ -65,12 +70,18 @@ class LocalGameController extends GameController {
   Set<int> get botSeats => bots;
   final Duration botDelay;
 
+  /// How long a computer player waits for a person to answer its offer.
+  final Duration offerPatience;
+
   GameState _state;
   String? _error;
   final List<GameState> _history = [];
   final Set<int> _answeredOffers = {};
   Timer? _botTimer;
   int _botMovesThisTurn = 0;
+  final Set<int> _askedThisTurn = {};
+  Timer? _patience;
+  int? _patienceFor;
   bool _disposed = false;
 
   @override
@@ -128,7 +139,10 @@ class LocalGameController extends GameController {
     } else {
       _history.clear();
     }
-    if (_state.current != before.current) _botMovesThisTurn = 0;
+    if (_state.current != before.current) {
+      _botMovesThisTurn = 0;
+      _askedThisTurn.clear();
+    }
     _save();
     notifyListeners();
     _scheduleBots();
@@ -146,6 +160,7 @@ class LocalGameController extends GameController {
 
   void _scheduleBots() {
     if (bots.isEmpty || _disposed || _botTimer != null) return;
+    _watchBotOffer();
     if (_nextBotMove() == null) return;
     _botTimer = Timer(botDelay, () {
       _botTimer = null;
@@ -158,8 +173,24 @@ class LocalGameController extends GameController {
         _answeredOffers.add(action.offerId);
       }
       if (seat == _state.current) _botMovesThisTurn++;
+      if (action is OfferTrade && action.to != null) _askedThisTurn.add(action.to!);
       _apply(action, byBot: true);
       _scheduleBots();
+    });
+  }
+
+  /// A computer player's offer to a person stays open for [offerPatience],
+  /// then it is withdrawn so the game never stalls.
+  void _watchBotOffer() {
+    final s = _state;
+    final open = s.offers.where((o) => o.from == s.current && bots.contains(o.from) && o.to != null && !bots.contains(o.to)).firstOrNull;
+    if (open == null || _patienceFor == open.id) return;
+    _patience?.cancel();
+    _patienceFor = open.id;
+    _patience = Timer(offerPatience, () {
+      _patience = null;
+      if (_disposed || !_state.offers.any((o) => o.id == open.id)) return;
+      _apply(CancelTrade(open.from, open.id), byBot: true);
     });
   }
 
@@ -171,7 +202,7 @@ class LocalGameController extends GameController {
     for (final b in order) {
       if (!bots.contains(b)) continue;
       if (b == s.current && _botMovesThisTurn > 40 && s.phase == Phase.main) return (b, EndTurn(b));
-      final a = Bot.decide(s, b, answeredOffers: _answeredOffers);
+      final a = Bot.decide(s, b, answeredOffers: _answeredOffers, askedThisTurn: b == s.current ? _askedThisTurn : null);
       if (a != null && Engine.check(s, a) == null) return (b, a);
     }
     return null;
@@ -181,6 +212,7 @@ class LocalGameController extends GameController {
   void dispose() {
     _disposed = true;
     _botTimer?.cancel();
+    _patience?.cancel();
     super.dispose();
   }
 }
